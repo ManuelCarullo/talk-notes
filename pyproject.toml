@@ -1,0 +1,28 @@
+[project]
+name = "talk-notes"
+version = "0.1.0"
+description = "Turn a recorded tech talk into a transcript aligned with its slides, plus an LLM-written reference report"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "av<16",  # faster-whisper 1.2 passes `metadata_errors`, which newer PyAV removed
+    "faster-whisper>=1.1",
+    "imagehash>=4.3",
+    "imageio-ffmpeg>=0.5",
+    "pillow>=10",
+    "yt-dlp[default]>=2025.11",
+]
+
+[project.optional-dependencies]
+# CUDA 12 runtime libraries for faster-whisper (CTranslate2). Needs an NVIDIA driver on the host.
+gpu = [
+    "nvidia-cublas-cu12",
+    "nvidia-cudnn-cu12>=9,<10",
+]
+
+[project.scripts]
+talk-notes = "talk_notes.cli:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
