@@ -6,7 +6,7 @@ from talk_notes.util import hms, log
 
 DEFAULTS = {
     # device: (model, compute_type)
-    "cuda": ("large-v3", "float16"),
+    "cuda": ("large-v3-turbo", "float16"),
     "cpu": ("small", "int8"),
 }
 

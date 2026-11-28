@@ -25,7 +25,7 @@ def parse_args() -> argparse.Namespace:
     t.add_argument("--transcript", choices=["whisper", "youtube"], default="whisper",
                    help="speech recognition locally, or the captions YouTube already has (fast, lower quality)")
     t.add_argument("--device", choices=["auto", "cpu", "cuda"], default="auto")
-    t.add_argument("--model", help="faster-whisper model (default: large-v3 on cuda, small on cpu)")
+    t.add_argument("--model", help="faster-whisper model (default: large-v3-turbo on cuda, small on cpu)")
     t.add_argument("--compute-type", help="CTranslate2 compute type (default: float16 on cuda, int8 on cpu)")
     t.add_argument("--language", help="spoken language code, e.g. en (default: auto-detect)")
 

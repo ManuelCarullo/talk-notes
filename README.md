@@ -32,11 +32,26 @@ Output goes to `out/<title>-<id>/`. Steps whose output already exists are reused
 | Option | Default | Notes |
 |---|---|---|
 | `--device auto\|cpu\|cuda` | `auto` | `auto` uses CUDA when a GPU is visible |
-| `--model` | `large-v3` on CUDA, `small` on CPU | Any faster-whisper model, e.g. `medium`, `large-v3-turbo`, `distil-large-v3` |
+| `--model` | `large-v3-turbo` on CUDA, `small` on CPU | Any faster-whisper model, e.g. `medium`, `distil-large-v3` |
 | `--language` | auto-detect | Setting it (`en`) avoids misdetection |
 | `--transcript youtube` | off | Uses YouTube's own captions: seconds instead of minutes, but auto-captions have no punctuation |
 
 As a reference point, an 18-minute talk took about 4.5 minutes end to end with `small` on a 4-core CPU.
+
+#### Model comparison
+
+Benchmarked on a 5-minute clip of a clear English talk, on a 4-core CPU with int8:
+
+| Model | Transcribe time | Peak RAM | Result |
+|---|---|---|---|
+| `small` (CPU default) | 81 s | 1.9 GB | Good; drops some filler words |
+| `medium` | 184 s | 3.7 GB | No better than `small` |
+| `distil-large-v3` | 94 s | 2.9 GB | Mishears names ("Claude" as "clod") |
+| `large-v3-turbo` (CUDA default) | 111 s | 2.7 GB | Marginally the best on names and jargon |
+| `large-v3` | 573 s | 6.9 GB | Slowest, and made up about 70 words of text |
+| NVIDIA Parakeet v3 (not supported here) | 35 s | 2.5 GB | Fastest, but dropped phrases |
+
+`small`, `medium`, `distil-large-v3` and `large-v3-turbo` agreed on 98-99% of words. Use `--model large-v3-turbo` on CPU for accents, poor audio or non-English talks. The report step fixes most misheard terms using the slides.
 
 ### Slides
 
