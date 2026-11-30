@@ -46,6 +46,8 @@ def parse_args() -> argparse.Namespace:
 
     r = p.add_argument_group("report")
     r.add_argument("--report", choices=["none", "claude", "ollama"], default="none")
+    r.add_argument("--prompt", type=Path, help="Markdown file replacing the report-writing instructions "
+                                              "(default: the bundled prompts/report.md)")
     r.add_argument("--claude-model", help="model for `claude -p`")
     r.add_argument("--ollama-url", default="http://localhost:11434")
     r.add_argument("--ollama-vision-model", default="qwen2.5vl:7b", help="describes each slide")
@@ -119,12 +121,12 @@ def main() -> None:
 
     # Report
     if args.report == "claude":
-        report.claude_report(outdir, args.claude_model)
+        report.claude_report(outdir, args.claude_model, args.prompt)
     elif args.report == "ollama":
         if slides:
             log("Describing slides with Ollama")
             report.describe_slides(outdir, slides, args.ollama_url, args.ollama_vision_model)
         text_doc = render_markdown(meta, slides, segments, with_descriptions=True)
-        report.ollama_report(outdir, text_doc, args.ollama_url, args.ollama_model, args.ollama_ctx)
+        report.ollama_report(outdir, text_doc, args.ollama_url, args.ollama_model, args.ollama_ctx, args.prompt)
 
     log(f"Done: {outdir / 'talk.md'}" + (f", {outdir / 'report.md'}" if args.report != "none" else ""))

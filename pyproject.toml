@@ -13,6 +13,10 @@ dependencies = [
     "yt-dlp[default]>=2025.11",
 ]
 
+[project.urls]
+Homepage = "https://github.com/ManuelCarullo/talk-notes"
+Issues = "https://github.com/ManuelCarullo/talk-notes/issues"
+
 [project.optional-dependencies]
 # CUDA 12 runtime libraries for faster-whisper (CTranslate2). Needs an NVIDIA driver on the host.
 gpu = [

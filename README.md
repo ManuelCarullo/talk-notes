@@ -71,10 +71,13 @@ A frame is sampled every `--slide-interval` seconds and perceptually hashed. A n
 
 ### Report
 
-- `--report claude` runs `claude -p` read-only in the output folder. It reads `talk.md` and every slide image, and the report it returns is saved as `report.md`. Use `--claude-model` to pick a model.
-- `--report ollama` is fully local and runs in two passes. First a vision model (`--ollama-vision-model`, default `qwen2.5vl:7b`) transcribes each slide; the results are cached in `slides.json`. Then `--ollama-model` writes the report from the text. A 7B vision model needs roughly 8 GB of RAM/VRAM, and it is slow on CPU.
+`report.md` starts with the talk's type (problem-solving story, argument, tutorial, catalogue, product demo or mixed) and how well the talk fits it, then follows that type's outline. Every point is labelled **Problem**, **Cause**, **Evidence**, **Solution**, **Recommendation**, **Opinion** or **Caveat**. Each problem sits next to its fix, and anything the model added is marked *(inferred)*. The report ends with the slides' code verbatim, a **For coding agents** section of When / Do / Why rules, and references. Talks that fit no type say so and link to this repo's issues.
 
-The prompt lives in `src/talk_notes/report.py` (`REPORT_PROMPT`).
+- `--report claude` runs `claude -p` read-only in the output folder. It reads `talk.md` and every slide image, and the report it returns is saved as `report.md`. Use `--claude-model` to pick a model.
+- `--report ollama` is fully local and runs in two passes. First a vision model (`--ollama-vision-model`, default `qwen2.5vl:7b`) transcribes each slide; the results are cached in `slides.json`. Then `--ollama-model` writes the report from the text. A 7B vision model needs roughly 8 GB of RAM/VRAM, and it is slow on CPU. Small local models follow the report format less reliably than Claude.
+- `--prompt my-prompt.md` replaces the writing instructions (default: [`src/talk_notes/prompts/report.md`](src/talk_notes/prompts/report.md)). The tool still adds which files to read, so a custom prompt works with both backends. `{{ISSUES_URL}}` in a prompt is replaced with the `Issues` URL from `pyproject.toml`.
+
+To rewrite an existing report with a new prompt, re-run the same command: the transcript and slides are reused.
 
 ## Using the output
 
