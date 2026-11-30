@@ -4,6 +4,7 @@ import shutil
 from pathlib import Path
 
 from talk_notes import download, report
+from talk_notes.crop import auto_crop
 from talk_notes.render import render_markdown
 from talk_notes.slides import detect_slides
 from talk_notes.util import log, slugify
@@ -36,8 +37,12 @@ def parse_args() -> argparse.Namespace:
     s.add_argument("--slide-threshold", type=int, default=12,
                    help="perceptual-hash bit difference that counts as a new slide (lower = more slides)")
     s.add_argument("--min-slide-duration", type=float, default=4.0, help="ignore pictures shown for less than this")
-    s.add_argument("--crop", help="ffmpeg crop w:h:x:y of the slide area, used for change detection and the saved "
-                                  "images, e.g. to cut away a speaker camera or conference banner")
+    s.add_argument("--crop", default="auto",
+                   help="slide area as ffmpeg crop w:h:x:y, 'auto' to have a vision model find it, or 'none' "
+                        "for the full frame; used for change detection and the saved images, to cut away a "
+                        "speaker camera or conference banner")
+    s.add_argument("--crop-backend", choices=["claude", "ollama"], default="claude",
+                   help="model used by --crop auto (ollama uses --ollama-vision-model)")
 
     r = p.add_argument_group("report")
     r.add_argument("--report", choices=["none", "claude", "ollama"], default="none")
@@ -92,8 +97,20 @@ def main() -> None:
         slides = json.loads(slides_file.read_text())
     else:
         video = download.download_video(url, media, args.max_height) if url else path
+        crop = None if args.crop == "none" else args.crop
+        if crop == "auto":
+            crop_file = outdir / "crop" / "crop.json"
+            if crop_file.exists() and not args.force:
+                crop = json.loads(crop_file.read_text())["crop"]
+            else:
+                model = args.claude_model if args.crop_backend == "claude" else args.ollama_vision_model
+                try:
+                    crop = auto_crop(video, outdir, args.crop_backend, model, args.ollama_url)
+                except (Exception, SystemExit) as e:
+                    log(f"  Automatic crop failed ({e}); using the full frame. Pass --crop to set it by hand.")
+                    crop = None
         slides = detect_slides(video, outdir / "slides", args.slide_interval, args.slide_threshold,
-                               args.min_slide_duration, args.crop)
+                               args.min_slide_duration, crop)
         slides_file.write_text(json.dumps(slides, indent=2))
 
     (outdir / "talk.md").write_text(render_markdown(meta, slides, segments))

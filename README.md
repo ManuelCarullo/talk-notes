@@ -59,8 +59,14 @@ A frame is sampled every `--slide-interval` seconds and perceptually hashed. A n
 
 - Too many near-duplicates (live coding, video clips): raise `--slide-threshold` or `--min-slide-duration`.
 - Missed slides: lower `--slide-threshold`.
-- Conference layouts (slides in a box, speaker camera, rotating banner) split every banner change into a new slide. Pass `--crop w:h:x:y` (ffmpeg crop syntax, in source pixels) for the slide area. It is used for detection and for the saved images. Find the box by opening a frame from a first run, e.g. `--crop 1472:828:430:15` for AI Engineer 2026 recordings.
-- Use `--keep-media` while tuning, delete `slides.json`, and re-run: the transcript is reused and only slides are redone.
+- Conference layouts (slides in a box, speaker camera, rotating banner) split every banner change into a new slide. `--crop auto`, the default, fixes this. The crop is used for detection and for the saved images.
+  - `--crop auto` samples 8 frames and asks a vision model for the slide area. `--crop-backend` picks Claude Code (default) or Ollama (`--ollama-vision-model`). The model's rough box is then snapped to the real edges in the frames.
+  - The model answers "no crop" when the slides fill the frame, including when a small speaker camera sits on top of them.
+  - The result is cached in `crop/crop.json`. `crop/preview.jpg` shows the chosen box in red, so check it.
+  - It was tested on four talks: two boxed conference layouts landed within 4 px of a hand-measured crop, and two full-frame talks correctly got no crop.
+  - If the model call fails (no `claude` CLI, Ollama down), the full frame is used. `--crop none` skips the step.
+  - To set the box by hand, pass `--crop w:h:x:y` (ffmpeg crop syntax, in source pixels), e.g. `--crop 1472:828:430:15` for AI Engineer 2026 recordings.
+- To redo the slides only, delete `slides.json` (and `crop/` for a fresh auto crop) and re-run; the transcript is reused. Add `--keep-media` while experimenting so the video isn't downloaded again.
 - If the speaker published the deck (Speaker Deck, a conference site), those slides will be sharper than video frames.
 
 ### Report
