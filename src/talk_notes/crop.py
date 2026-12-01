@@ -6,7 +6,6 @@ strongest straight edge nearby, measured across all sampled frames.
 """
 
 import json
-import re
 import subprocess
 from pathlib import Path
 
@@ -14,7 +13,7 @@ import numpy as np
 from PIL import Image, ImageDraw
 
 from talk_notes.llm import LLM, LLMError
-from talk_notes.util import ffmpeg_exe, log
+from talk_notes.util import ffmpeg_exe, log, media_duration
 
 N_FRAMES = 8
 SNAP_WINDOW = 0.04  # search this fraction of the frame size on each side of the model's line
@@ -41,18 +40,9 @@ each between 0 and 1.
 """
 
 
-def _duration(video: Path) -> float:
-    out = subprocess.run([ffmpeg_exe(), "-i", str(video)], stderr=subprocess.PIPE, text=True).stderr
-    match = re.search(r"Duration: (\d+):(\d+):([\d.]+)", out)
-    if not match:
-        raise ValueError(f"cannot read the duration of {video}")
-    h, m, s = match.groups()
-    return int(h) * 3600 + int(m) * 60 + float(s)
-
-
 def _sample(video: Path, dest: Path) -> list[Path]:
     dest.mkdir(parents=True, exist_ok=True)
-    duration = _duration(video)
+    duration = media_duration(video)
     frames = []
     for i in range(N_FRAMES):
         t = duration * (i + 1) / (N_FRAMES + 1)

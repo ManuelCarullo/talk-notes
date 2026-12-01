@@ -1,6 +1,8 @@
 import re
 import shutil
+import subprocess
 import sys
+from pathlib import Path
 
 
 def log(msg: str) -> None:
@@ -25,3 +27,13 @@ def hms(seconds: float) -> str:
 def slugify(text: str, max_len: int = 60) -> str:
     slug = re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")
     return slug[:max_len].rstrip("-") or "talk"
+
+
+def media_duration(path: Path) -> float:
+    """Duration of a video or audio file in seconds, read with ffmpeg."""
+    out = subprocess.run([ffmpeg_exe(), "-i", str(path)], stderr=subprocess.PIPE, text=True).stderr
+    match = re.search(r"Duration: (\d+):(\d+):([\d.]+)", out)
+    if not match:
+        raise ValueError(f"cannot read the duration of {path}; is it a video file?")
+    h, m, sec = match.groups()
+    return int(h) * 3600 + int(m) * 60 + float(sec)

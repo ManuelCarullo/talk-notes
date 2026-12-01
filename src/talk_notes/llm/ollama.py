@@ -3,6 +3,7 @@ import hashlib
 import json
 import re
 import urllib.error
+import urllib.parse
 import urllib.request
 from collections.abc import Sequence
 from pathlib import Path
@@ -32,6 +33,11 @@ class OllamaLLM:
         self.model = model or DEFAULT_MODEL
         self.url = url.rstrip("/")
         self.timeout = timeout
+        # A local Ollama must not go through HTTP(S)_PROXY, which urllib applies even to localhost.
+        host = urllib.parse.urlsplit(self.url).hostname or ""
+        local = host in ("localhost", "::1") or host.startswith("127.")
+        self._opener = urllib.request.build_opener(urllib.request.ProxyHandler({}) if local else
+                                                   urllib.request.ProxyHandler())
         self.name = f"Ollama ({self.model})"
 
     def ask(self, prompt: str, files: Sequence[Path] = ()) -> str:
@@ -71,7 +77,7 @@ class OllamaLLM:
                            "options": {"num_ctx": NUM_CTX}}).encode()
         req = urllib.request.Request(f"{self.url}/api/chat", body, {"Content-Type": "application/json"})
         try:
-            with urllib.request.urlopen(req, timeout=self.timeout) as resp:
+            with self._opener.open(req, timeout=self.timeout) as resp:
                 data = json.loads(resp.read())
         except urllib.error.HTTPError as e:
             raise LLMError(f"Ollama returned HTTP {e.code}: {e.read().decode(errors='replace')[:300]}") from None

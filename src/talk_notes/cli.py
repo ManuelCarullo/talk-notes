@@ -1,12 +1,15 @@
 import argparse
 import json
 import shutil
+from dataclasses import asdict
 from pathlib import Path
 
-from talk_notes import download, report
+from talk_notes import report
 from talk_notes.crop import auto_crop
 from talk_notes.llm import ADAPTERS, DEFAULT_OLLAMA_URL, LLMError, make_llm
 from talk_notes.render import render_markdown
+from talk_notes.source import SourceError, open_source
+from talk_notes.transcript import METHODS, get_transcript
 from talk_notes.slides import detect_slides
 from talk_notes.util import log, slugify
 
@@ -33,8 +36,9 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--keep-media", action="store_true", help="keep downloaded video/audio after processing")
 
     t = p.add_argument_group("transcript")
-    t.add_argument("--transcript", choices=["whisper", "youtube"], default="whisper",
-                   help="speech recognition locally, or the captions YouTube already has (fast, lower quality)")
+    t.add_argument("--transcript", choices=METHODS, default="whisper",
+                   help="local speech recognition, or the captions the video site already has (fast, lower "
+                        "quality; URLs only)")
     t.add_argument("--device", choices=["auto", "cpu", "cuda"], default="auto")
     t.add_argument("--whisper-model", help="faster-whisper model (default: large-v3-turbo on cuda, small on cpu)")
     t.add_argument("--compute-type", help="CTranslate2 compute type (default: float16 on cuda, int8 on cpu)")
@@ -68,23 +72,24 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 
 def main(argv: list[str] | None = None) -> None:
     args = parse_args(argv)
-    llm = make_llm(args.llm, args.llm_model, args.ollama_url)
-    url = args.source if download.is_url(args.source) else None
-    if url:
-        meta = download.fetch_info(url)
-    else:
-        path = Path(args.source).expanduser().resolve()
-        if not path.is_file():
-            raise SystemExit(f"Not a URL or file: {args.source}")
-        meta = {"title": path.stem, "url": None}
-    if args.transcript == "youtube" and not url:
-        raise SystemExit("--transcript youtube needs a URL")
+    try:
+        run(args)
+    except SourceError as e:
+        raise SystemExit(f"Error: {e}") from None
+    except LLMError as e:
+        raise SystemExit(f"Report failed: {e}") from None
 
-    name = args.name or slugify(meta["title"] or "talk") + (f"-{meta['id']}" if meta.get("id") else "")
+
+def run(args: argparse.Namespace) -> None:
+    llm = make_llm(args.llm, args.llm_model, args.ollama_url)
+    source = open_source(args.source)
+    meta = source.meta
+
+    name = args.name or slugify(meta.title) + (f"-{meta.id}" if meta.id else "")
     outdir = (args.out / name).resolve()
     media = outdir / "media"
-    media.mkdir(parents=True, exist_ok=True)
-    (outdir / "meta.json").write_text(json.dumps(meta, indent=2))
+    outdir.mkdir(parents=True, exist_ok=True)
+    (outdir / "meta.json").write_text(json.dumps(asdict(meta), indent=2))
     log(f"Output: {outdir}")
 
     # Transcript
@@ -92,14 +97,8 @@ def main(argv: list[str] | None = None) -> None:
     if transcript_file.exists() and not args.force:
         segments = json.loads(transcript_file.read_text())
     else:
-        if args.transcript == "youtube":
-            segments = download.youtube_transcript(url, media, args.language)
-        else:
-            from talk_notes.transcribe import resolve_device, whisper_transcript
-
-            device = resolve_device(args.device)
-            audio = download.download_audio(url, media) if url else path
-            segments = whisper_transcript(audio, device, args.whisper_model, args.compute_type, args.language)
+        segments = get_transcript(source, args.transcript, media, args.language, args.device,
+                                  args.whisper_model, args.compute_type)
         transcript_file.write_text(json.dumps(segments, indent=2))
 
     # Slides
@@ -109,7 +108,7 @@ def main(argv: list[str] | None = None) -> None:
     elif slides_file.exists() and not args.force:
         slides = json.loads(slides_file.read_text())
     else:
-        video = download.download_video(url, media, args.max_height) if url else path
+        video = source.video(media, args.max_height)
         crop = None if args.crop == "none" else args.crop
         if crop == "auto":
             crop_file = outdir / "crop" / "crop.json"
@@ -121,15 +120,12 @@ def main(argv: list[str] | None = None) -> None:
                                args.min_slide_duration, crop)
         slides_file.write_text(json.dumps(slides, indent=2))
 
-    (outdir / "talk.md").write_text(render_markdown(meta, slides, segments))
+    (outdir / "talk.md").write_text(render_markdown(meta, slides, segments, source.link))
     if not args.keep_media:
         shutil.rmtree(media, ignore_errors=True)
 
     # Report
     if args.report:
-        try:
-            report.write_report(outdir, slides, llm, args.prompt)
-        except LLMError as e:
-            raise SystemExit(f"Report failed: {e}") from None
+        report.write_report(outdir, slides, llm, args.prompt)
 
     log(f"Done: {outdir / 'talk.md'}" + (f", {outdir / 'report.md'}" if args.report else ""))

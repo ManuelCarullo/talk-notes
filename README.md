@@ -25,7 +25,7 @@ uv run talk-notes ~/Videos/talk.mp4 --device cuda --llm ollama                  
 uv run talk-notes "https://www.youtube.com/watch?v=VIDEO_ID" --no-report --crop none  # no LLM at all
 ```
 
-Output goes to `out/<title>-<id>/`. Steps whose output already exists are reused (the report is always rewritten). Pass `--force` to redo everything.
+The source is a local video file or any URL yt-dlp supports. Timestamps in `talk.md` link into the video for YouTube; other sources get plain timestamps. Output goes to `out/<title>-<id>/`. Steps whose output already exists are reused (the report is always rewritten). Pass `--force` to redo everything.
 
 ### Transcription
 
@@ -34,7 +34,7 @@ Output goes to `out/<title>-<id>/`. Steps whose output already exists are reused
 | `--device auto\|cpu\|cuda` | `auto` | `auto` uses CUDA when a GPU is visible |
 | `--whisper-model` | `large-v3-turbo` on CUDA, `small` on CPU | Any faster-whisper model, e.g. `medium`, `distil-large-v3` |
 | `--language` | auto-detect | Setting it (`en`) avoids misdetection |
-| `--transcript youtube` | off | Uses YouTube's own captions: seconds instead of minutes, but auto-captions have no punctuation |
+| `--transcript captions` | off | Uses the video site's own captions (URLs only): seconds instead of minutes, but auto-captions have no punctuation |
 
 As a reference point, an 18-minute talk took about 4.5 minutes end to end with `small` on a 4-core CPU.
 
