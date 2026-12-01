@@ -23,7 +23,7 @@ def with_box(base: Image.Image, i: int) -> Image.Image:
     return img
 
 
-def run(frames: list[Image.Image], tmp_path, threshold: int = 12) -> list[dict]:
+def run(frames: list[Image.Image], tmp_path, threshold: int = 12, mask=None) -> list[dict]:
     """detect_slides on synthetic frames, one per INTERVAL; slide images are copies of frames."""
     def sample(video, tmp, interval, crop):
         paths = []
@@ -36,7 +36,7 @@ def run(frames: list[Image.Image], tmp_path, threshold: int = 12) -> list[dict]:
         frames[round(t / INTERVAL)].save(dest)
 
     out = tmp_path / f"slides-{threshold}"
-    return detect_slides(tmp_path / "unused.mp4", out, INTERVAL, threshold, 4.0, None,
+    return detect_slides(tmp_path / "unused.mp4", out, INTERVAL, threshold, 4.0, None, mask,
                          sample_frames=sample, extract_frame=extract)
 
 
@@ -91,3 +91,15 @@ def test_higher_threshold_never_gives_more_slides(tmp_path):
 
 def test_empty_video_gives_no_slides(tmp_path):
     assert run([], tmp_path) == []
+
+
+def test_changes_inside_the_mask_are_ignored(tmp_path):
+    rng = np.random.default_rng(5)
+    frames = []
+    for i in range(30):  # one slide; a "camera" in the bottom-right corner changes every frame
+        img = slide(1)
+        pose = rng.integers(0, 255, (4, 4, 3), dtype=np.uint8)
+        img.paste(Image.fromarray(pose).resize((80, 60), Image.NEAREST), (230, 110))
+        frames.append(img)
+    assert len(run(frames, tmp_path)) > 1
+    assert len(run(frames, tmp_path, mask=[0.68, 0.58, 1.0, 1.0])) == 1

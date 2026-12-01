@@ -5,7 +5,7 @@ from pathlib import Path
 
 import imagehash
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageDraw
 
 from talk_notes.util import ffmpeg_exe, hms, log
 
@@ -26,6 +26,15 @@ def _extract_frame(video: Path, t: float, dest: Path, crop: str | None) -> None:
         cmd += ["-vf", f"crop={crop}"]
     cmd.append(str(dest))
     subprocess.run(cmd, check=True)
+
+
+def _masked(img: Image.Image, mask: list[float] | None) -> Image.Image:
+    if not mask:
+        return img
+    img = img.convert("RGB")
+    w, h = img.size
+    ImageDraw.Draw(img).rectangle([mask[0] * w, mask[1] * h, mask[2] * w, mask[3] * h], fill=(0, 0, 0))
+    return img
 
 
 # Stretches of continuous change (live coding, scrolling, video) get a slide at least this often.
@@ -80,20 +89,23 @@ def detect_slides(
     threshold: int = 12,
     min_duration: float = 4.0,
     crop: str | None = None,
+    mask: list[float] | None = None,
     *,
     sample_frames: Callable[[Path, Path, float, str | None], list[Path]] = _sample_frames,
     extract_frame: Callable[[Path, float, Path, str | None], None] = _extract_frame,
 ) -> list[dict]:
     """Split the video into stretches showing the same picture and save one image per stretch.
 
-    A frame every `interval` seconds is hashed; see `_boundaries` for where slides start. Each
+    A frame every `interval` seconds is hashed; see `_boundaries` for where slides start. `mask`
+    ([left, top, right, bottom] fractions of the cropped frame, e.g. a speaker camera overlay) is
+    blacked out before hashing, so changes inside it don't start slides; saved images keep it. Each
     slide's image is its last frame, so slides with incremental builds are captured fully built.
     `sample_frames` and `extract_frame` are the ffmpeg calls; tests replace them.
     """
     log(f"Detecting slides (every {interval}s, threshold {threshold})")
     with tempfile.TemporaryDirectory() as tmpdir:
         frames = sample_frames(video, Path(tmpdir), interval, crop)
-        hashes = [imagehash.phash(Image.open(f), hash_size=16).hash.flatten() for f in frames]
+        hashes = [imagehash.phash(_masked(Image.open(f), mask), hash_size=16).hash.flatten() for f in frames]
 
     m = max(1, round(min_duration / interval))
     max_gap = max(m + 1, round(MAX_GAP_SECONDS / interval))

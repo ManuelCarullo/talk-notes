@@ -12,7 +12,8 @@ SEGMENTS = [{"start": 1.0, "end": 3.0, "text": "First slide speech."},
 @pytest.fixture
 def fake_backends(monkeypatch):
     """Replace Whisper with canned segments and the claude backend with a scripted fake."""
-    llm = FakeLLM(lambda prompt, files: json.dumps({"box": [0.18, 0.04, 0.95, 0.82], "layout": "box"})
+    llm = FakeLLM(lambda prompt, files: json.dumps({"box": [0.18, 0.04, 0.95, 0.82],
+                                                    "camera": [0.76, 0.54, 0.92, 0.78], "layout": "box"})
                   if "frames sampled" in prompt else "# Report\n\n**Talk type:** test")
     monkeypatch.setitem(ADAPTERS, "claude", lambda model, url: llm)
     monkeypatch.setattr(transcribe, "resolve_device", lambda device: "cpu")
@@ -36,6 +37,7 @@ def test_local_video_end_to_end(two_slide_video, tmp_path, fake_backends):
     assert manifest["steps"]["crop"]["value"]["crop"].startswith("47")
     assert sorted(manifest["steps"]) == ["crop", "report", "slides", "transcript"]
     assert [p.name for p in (outdir / "crop").iterdir()] == ["preview.jpg"]
+    assert manifest["steps"]["slides"]["params"]["mask"] == manifest["steps"]["crop"]["value"]["mask"]
     assert (outdir / "report.md").read_text().startswith("# Report")
     prompts = [c[0] for c in fake_backends.calls]
     assert len(prompts) == 2 and "frames sampled" in prompts[0]

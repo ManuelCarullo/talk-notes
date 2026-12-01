@@ -113,19 +113,21 @@ def run(args: argparse.Namespace) -> None:
                                    lambda: auto_crop(source.video(folder.media_dir, args.max_height),
                                                      folder.crop_dir, llm))
             crop = result["crop"] if result else None
+            mask = result.get("mask") if result else None
         else:
-            crop = None if args.crop == "none" else args.crop
+            crop, mask = (None if args.crop == "none" else args.crop), None
             folder.cached("crop", {"crop": args.crop}, lambda: {"crop": crop})
 
         def find_slides() -> list[dict]:
             found = detect_slides(source.video(folder.media_dir, args.max_height), folder.slides_dir,
-                                  args.slide_interval, args.slide_threshold, args.min_slide_duration, crop)
+                                  args.slide_interval, args.slide_threshold, args.min_slide_duration, crop, mask)
             return [{**s, "image": folder.relative(s["image"])} for s in found]
 
         params = {"interval": args.slide_interval, "threshold": args.slide_threshold,
-                  "min_duration": args.min_slide_duration, "max_height": args.max_height, "crop": crop}
+                  "min_duration": args.min_slide_duration, "max_height": args.max_height, "crop": crop,
+                  "mask": mask}
         # Slides from before talk-notes.json without a recorded crop were made from the full frame.
-        legacy = params if folder.was_adopted("crop") else {**params, "crop": None}
+        legacy = {**params, "mask": None} if folder.was_adopted("crop") else {**params, "crop": None, "mask": None}
         slides = folder.cached("slides", params, find_slides, legacy_params=legacy)
 
     folder.talk_md.write_text(render_markdown(source.meta, slides, segments, source.link))

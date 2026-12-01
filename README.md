@@ -61,8 +61,8 @@ A frame is sampled every `--slide-interval` seconds and perceptually hashed. A n
 - Missed slides: lower `--slide-threshold`. A higher threshold never gives more slides.
 - Conference layouts (slides in a box, speaker camera, rotating banner) split every banner change into a new slide. `--crop auto`, the default, fixes this. The crop is used for detection and for the saved images.
   - `--crop auto` samples 8 frames and asks a vision model for the slide area. It uses the `--llm` backend. The model's rough box is then snapped to the real edges in the frames.
-  - The model answers "no crop" when the slides fill the frame, including when a small speaker camera sits on top of them.
-  - The result is recorded in `talk-notes.json`. `crop/preview.jpg` shows the chosen box in red, so check it. `--redo crop` asks again.
+  - The model answers "no crop" when the slides fill the frame, including when a small speaker camera sits on top of them. Such an overlaid camera is masked instead: slide detection ignores changes inside it (the speaker moving), while the saved slide images keep it.
+  - The result is recorded in `talk-notes.json`. `crop/preview.jpg` shows the crop in red and the camera mask in blue, so check it. `--redo crop` asks again.
   - It was tested on four talks: two boxed conference layouts landed within 4 px of a hand-measured crop, and two full-frame talks correctly got no crop.
   - If the LLM call fails (no `claude` CLI, Ollama down), the full frame is used. `--crop none` skips the step.
   - To set the box by hand, pass `--crop w:h:x:y` (ffmpeg crop syntax, in source pixels), e.g. `--crop 1472:828:430:15` for AI Engineer 2026 recordings.

@@ -18,6 +18,8 @@ Terms used in talk-notes' code, docs and reviews.
 
 **Crop**: the region of the video frame that shows the slides, as ffmpeg `w:h:x:y`. Found automatically by the LLM (`--crop auto`), given by hand, or none (full frame).
 
+**Mask**: the part of the slide area that slide detection ignores, normally a speaker camera overlaid on the slides. Found together with the crop.
+
 **Report**: `report.md`, written by the LLM from `talk.md` and the slide images, following `prompts/report.md`.
 
 **Talk type**: the report's classification of a talk (problem-solving story, argument, tutorial, catalogue, product demo, mixed), which picks the report's outline.
