@@ -1,0 +1,180 @@
+import json
+import os
+import stat
+import threading
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
+
+import pytest
+
+from talk_notes.llm import ADAPTERS, ClaudeCodeLLM, FakeLLM, LLMError, OllamaLLM, make_llm
+from talk_notes.llm import ollama as ollama_module
+
+
+# --- registry ---------------------------------------------------------------------------------
+
+def test_make_llm_returns_each_registered_backend():
+    assert isinstance(make_llm("claude"), ClaudeCodeLLM)
+    assert isinstance(make_llm("ollama", "some-model"), OllamaLLM)
+    assert set(ADAPTERS) == {"claude", "ollama"}
+
+
+def test_make_llm_rejects_unknown_backend():
+    with pytest.raises(LLMError, match="unknown LLM backend 'gpt'"):
+        make_llm("gpt")
+
+
+# --- fake ---------------------------------------------------------------------------------------
+
+def test_fake_returns_scripted_answers_and_records_calls(tmp_path):
+    llm = FakeLLM(["one", LLMError("boom")])
+    assert llm.ask("p1", [tmp_path / "a.txt"]) == "one"
+    with pytest.raises(LLMError, match="boom"):
+        llm.ask("p2")
+    with pytest.raises(LLMError, match="no scripted answer"):
+        llm.ask("p3")
+    assert [c[0] for c in llm.calls] == ["p1", "p2", "p3"]
+    assert llm.calls[0][1] == [tmp_path / "a.txt"]
+
+
+# --- Claude Code ---------------------------------------------------------------------------------
+
+@pytest.fixture
+def stub_claude(tmp_path, monkeypatch):
+    """A fake `claude` executable first on PATH. It records argv and cwd, then prints $STUB_OUT."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    log = tmp_path / "claude-call.json"
+    script = bin_dir / "claude"
+    script.write_text(f"""#!/usr/bin/env python3
+import json, os, sys
+json.dump({{"argv": sys.argv[1:], "cwd": os.getcwd()}}, open({str(log)!r}, "w"))
+sys.stderr.write(os.environ.get("STUB_ERR", ""))
+sys.stdout.write(os.environ.get("STUB_OUT", "answer"))
+sys.exit(int(os.environ.get("STUB_RC", "0")))
+""")
+    script.chmod(script.stat().st_mode | stat.S_IEXEC)
+    monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
+    return lambda: json.loads(log.read_text())
+
+
+def test_claude_runs_read_only_in_the_files_common_folder(tmp_path, stub_claude):
+    talk = tmp_path / "talk"
+    (talk / "slides").mkdir(parents=True)
+    files = [talk / "talk.md", talk / "slides" / "slide_001.jpg"]
+    for f in files:
+        f.write_text("x")
+
+    answer = ClaudeCodeLLM(model="opus").ask("Summarise.", files)
+
+    call = stub_claude()
+    assert answer == "answer"
+    assert Path(call["cwd"]) == talk.resolve()
+    prompt = call["argv"][call["argv"].index("-p") + 1]
+    assert prompt.startswith("Summarise.")
+    assert "- talk.md\n- slides/slide_001.jpg" in prompt
+    assert call["argv"][-4:] == ["--allowedTools", "Read", "--model", "opus"]
+
+
+@pytest.mark.parametrize(("env", "message"), [
+    ({"STUB_RC": "3", "STUB_ERR": "rate limited"}, "exited with 3: rate limited"),
+    ({"STUB_OUT": "  "}, "empty answer"),
+])
+def test_claude_failures_raise_llm_error(tmp_path, stub_claude, monkeypatch, env, message):
+    for key, value in env.items():
+        monkeypatch.setenv(key, value)
+    with pytest.raises(LLMError, match=message):
+        ClaudeCodeLLM().ask("hi")
+
+
+def test_claude_missing_cli_raises_llm_error():
+    with pytest.raises(LLMError, match="not found"):
+        ClaudeCodeLLM(executable="claude-does-not-exist").ask("hi")
+
+
+# --- Ollama ---------------------------------------------------------------------------------
+
+class _OllamaStub:
+    """A local HTTP server answering /api/chat like Ollama; records request bodies."""
+
+    def __init__(self, answer: str = "ok"):
+        self.requests: list[dict] = []
+        stub = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_POST(self):
+                body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                stub.requests.append(body)
+                content = f"described {len(stub.requests)}" if body["messages"][0].get("images") and \
+                    body["messages"][0]["content"] == ollama_module.DESCRIBE_PROMPT else stub.answer
+                data = json.dumps({"message": {"content": content}}).encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.end_headers()
+                self.wfile.write(data)
+
+            def log_message(self, *args):
+                pass
+
+        self.answer = answer
+        self.server = HTTPServer(("127.0.0.1", 0), Handler)
+        self.url = f"http://127.0.0.1:{self.server.server_port}"
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+
+@pytest.fixture
+def ollama_stub():
+    stub = _OllamaStub()
+    yield stub
+    stub.server.shutdown()
+
+
+def _images(folder: Path, n: int) -> list[Path]:
+    folder.mkdir(parents=True, exist_ok=True)
+    paths = []
+    for i in range(n):
+        p = folder / f"slide_{i:03d}.jpg"
+        p.write_bytes(f"image {i}".encode())
+        paths.append(p)
+    return paths
+
+
+def test_ollama_sends_few_images_inline_with_their_names(tmp_path, ollama_stub):
+    talk = tmp_path / "talk.md"
+    talk.write_text("transcript")
+    images = _images(tmp_path / "slides", 2)
+    ollama_stub.answer = "<think>hmm</think> the answer"
+
+    answer = OllamaLLM("m", ollama_stub.url).ask("Prompt.", [talk, *images])
+
+    assert answer == "the answer"
+    (request,) = ollama_stub.requests
+    message = request["messages"][0]
+    assert request["model"] == "m" and request["options"]["num_ctx"] == ollama_module.NUM_CTX
+    assert message["content"].startswith("Prompt.")
+    assert "--- File talk.md ---\ntranscript" in message["content"]
+    assert "slides/slide_000.jpg, slides/slide_001.jpg" in message["content"]
+    assert len(message["images"]) == 2
+
+
+def test_ollama_describes_many_images_first_and_caches_descriptions(tmp_path, ollama_stub):
+    talk = tmp_path / "talk.md"
+    talk.write_text("transcript")
+    images = _images(tmp_path / "slides", ollama_module.MAX_INLINE_IMAGES + 1)
+    llm = OllamaLLM("m", ollama_stub.url)
+
+    llm.ask("Prompt.", [talk, *images])
+    n_images = len(images)
+    final = ollama_stub.requests[-1]["messages"][0]
+    assert len(ollama_stub.requests) == n_images + 1
+    assert "images" not in final
+    assert "--- Image slides/slide_000.jpg (described) ---\ndescribed 1" in final["content"]
+
+    llm.ask("Again.", [talk, *images])
+    assert len(ollama_stub.requests) == n_images + 2  # descriptions came from the cache
+    assert len(list((tmp_path / ollama_module.CACHE_DIR).glob("*.txt"))) == n_images
+
+
+def test_ollama_unreachable_raises_llm_error():
+    with pytest.raises(LLMError, match="cannot reach Ollama"):
+        OllamaLLM(url="http://127.0.0.1:9").ask("hi")

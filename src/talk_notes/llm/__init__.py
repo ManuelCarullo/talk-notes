@@ -1,0 +1,44 @@
+"""LLM backends behind one interface: `ask(prompt, files) -> str`.
+
+Callers pass a prompt and absolute paths to text and image files; each adapter decides how to
+deliver them (an agent CLI reads them from disk, an HTTP model gets them inline). Every failure
+surfaces as `LLMError`.
+
+To add a backend, write an adapter module with a class that has a `name` attribute and an
+`ask(prompt, files)` method, then add one entry to `ADAPTERS` below.
+"""
+
+from collections.abc import Callable, Sequence
+from pathlib import Path
+from typing import Protocol
+
+from talk_notes.llm.base import LLMError
+from talk_notes.llm.claude_code import ClaudeCodeLLM
+from talk_notes.llm.fake import FakeLLM
+from talk_notes.llm.ollama import DEFAULT_URL as DEFAULT_OLLAMA_URL
+from talk_notes.llm.ollama import OllamaLLM
+
+__all__ = ["LLM", "LLMError", "ADAPTERS", "make_llm", "ClaudeCodeLLM", "OllamaLLM", "FakeLLM", "DEFAULT_OLLAMA_URL"]
+
+
+class LLM(Protocol):
+    name: str
+
+    def ask(self, prompt: str, files: Sequence[Path] = ()) -> str:
+        """Answer `prompt`, taking the text and image `files` into account. Raises LLMError."""
+        ...
+
+
+# Backend name (as used by --llm) -> factory taking (model, ollama_url).
+ADAPTERS: dict[str, Callable[[str | None, str], LLM]] = {
+    "claude": lambda model, ollama_url: ClaudeCodeLLM(model),
+    "ollama": lambda model, ollama_url: OllamaLLM(model, ollama_url),
+}
+
+
+def make_llm(name: str, model: str | None = None, ollama_url: str = DEFAULT_OLLAMA_URL) -> LLM:
+    try:
+        factory = ADAPTERS[name]
+    except KeyError:
+        raise LLMError(f"unknown LLM backend {name!r}; choose one of {', '.join(ADAPTERS)}") from None
+    return factory(model, ollama_url)

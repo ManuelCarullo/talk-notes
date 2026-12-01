@@ -20,7 +20,7 @@ def _link(meta: dict, t: float) -> str:
     return hms(t)
 
 
-def render_markdown(meta: dict, slides: list[dict], segments: list[dict], with_descriptions: bool = False) -> str:
+def render_markdown(meta: dict, slides: list[dict], segments: list[dict]) -> str:
     lines = [f"# {meta.get('title') or 'Talk'}", ""]
     for key, label in (("channel", "Channel"), ("upload_date", "Uploaded"), ("url", "Source")):
         if meta.get(key):
@@ -36,10 +36,8 @@ def render_markdown(meta: dict, slides: list[dict], segments: list[dict], with_d
     for slide, segs in zip(slides, assign_segments(slides, segments)):
         lines.append(f"## Slide {slide['index']} ({_link(meta, slide['start'])})")
         lines.append("")
-        if with_descriptions and slide.get("description"):
-            lines += ["Slide content:", "", slide["description"].strip(), ""]
-        elif slide.get("image"):
+        if slide.get("image"):
             lines += [f"![Slide {slide['index']}]({slide['image']})", ""]
         text = " ".join(s["text"] for s in segs).strip()
-        lines += [f"Speaker: {text}" if with_descriptions else text or "_(no speech)_", ""]
+        lines += [text or "_(no speech)_", ""]
     return "\n".join(lines)

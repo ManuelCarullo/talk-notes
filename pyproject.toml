@@ -26,9 +26,15 @@ gpu = [
     "nvidia-cudnn-cu12>=9,<10",
 ]
 
+[dependency-groups]
+dev = ["pytest>=8"]
+
 [project.scripts]
 talk-notes = "talk_notes.cli:main"
 
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

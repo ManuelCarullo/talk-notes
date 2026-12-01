@@ -5,7 +5,6 @@ of the frame. Models are imprecise with coordinates, so each side is then snappe
 strongest straight edge nearby, measured across all sampled frames.
 """
 
-import base64
 import json
 import re
 import subprocess
@@ -14,7 +13,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageDraw
 
-from talk_notes import report
+from talk_notes.llm import LLM, LLMError
 from talk_notes.util import ffmpeg_exe, log
 
 N_FRAMES = 8
@@ -44,7 +43,10 @@ each between 0 and 1.
 
 def _duration(video: Path) -> float:
     out = subprocess.run([ffmpeg_exe(), "-i", str(video)], stderr=subprocess.PIPE, text=True).stderr
-    h, m, s = re.search(r"Duration: (\d+):(\d+):([\d.]+)", out).groups()
+    match = re.search(r"Duration: (\d+):(\d+):([\d.]+)", out)
+    if not match:
+        raise ValueError(f"cannot read the duration of {video}")
+    h, m, s = match.groups()
     return int(h) * 3600 + int(m) * 60 + float(s)
 
 
@@ -74,16 +76,9 @@ def _parse(answer: str) -> tuple[list[float] | None, str]:
     return box, data.get("layout", "")
 
 
-def _ask_model(frames: list[Path], backend: str, model: str | None, ollama_url: str) -> tuple[list[float] | None, str]:
-    files = ", ".join(f.name for f in frames)
-    prompt = PROMPT.format(n=len(frames), files=files)
-    if backend == "claude":
-        answer = report.run_claude(prompt + "\nThe frames are in the current directory; read each one.",
-                                   frames[0].parent, model)
-    else:
-        images = [base64.b64encode(f.read_bytes()).decode() for f in frames]
-        answer = report.ollama_chat(ollama_url, model, prompt, images, num_ctx=16384)
-    return _parse(answer)
+def _ask_model(frames: list[Path], llm: LLM) -> tuple[list[float] | None, str]:
+    prompt = PROMPT.format(n=len(frames), files=", ".join(f.name for f in frames))
+    return _parse(llm.ask(prompt, frames))
 
 
 def _snap(profile: np.ndarray, guess: int, window: int) -> int:
@@ -127,12 +122,21 @@ def _preview(frame: Path, crop: str | None, dest: Path) -> None:
     im.save(dest, quality=85)
 
 
-def auto_crop(video: Path, outdir: Path, backend: str, model: str | None, ollama_url: str) -> str | None:
-    """Return an ffmpeg crop `w:h:x:y` for the presentation area, or None to use the full frame."""
+def auto_crop(video: Path, outdir: Path, llm: LLM) -> str | None:
+    """Return an ffmpeg crop `w:h:x:y` for the presentation area, or None to use the full frame.
+
+    If the LLM fails or answers nonsense, logs why and returns None without caching anything.
+    """
     work = outdir / "crop"
-    log(f"Finding the slide area with {backend}")
+    log(f"Finding the slide area with {llm.name}")
     frames = _sample(video, work)
-    box, layout = _ask_model(frames, backend, model, ollama_url)
+    try:
+        box, layout = _ask_model(frames, llm)
+    except (LLMError, ValueError) as e:
+        log(f"  Automatic crop failed ({e}); using the full frame. Pass --crop to set it by hand.")
+        for f in frames:
+            f.unlink()
+        return None
     log(f"  Layout: {layout}")
     if box is None:
         crop = None

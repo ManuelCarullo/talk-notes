@@ -5,16 +5,26 @@ from pathlib import Path
 
 from talk_notes import download, report
 from talk_notes.crop import auto_crop
+from talk_notes.llm import ADAPTERS, DEFAULT_OLLAMA_URL, LLMError, make_llm
 from talk_notes.render import render_markdown
 from talk_notes.slides import detect_slides
 from talk_notes.util import log, slugify
 
 
-def parse_args() -> argparse.Namespace:
+class _HelpFormatter(argparse.ArgumentDefaultsHelpFormatter):
+    """Show defaults only where there is one worth showing."""
+
+    def _get_help_string(self, action: argparse.Action) -> str:
+        if action.default in (None, False) or action.default is argparse.SUPPRESS:
+            return action.help or ""
+        return super()._get_help_string(action)
+
+
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p = argparse.ArgumentParser(
         prog="talk-notes",
         description="Turn a talk (YouTube/yt-dlp URL or local video) into slides + aligned transcript + report.",
-        formatter_class=argparse.ArgumentDefaultsHelpFormatter,
+        formatter_class=_HelpFormatter,
     )
     p.add_argument("source", help="video URL (anything yt-dlp supports) or local video file")
     p.add_argument("-o", "--out", type=Path, default=Path("out"), help="parent output directory")
@@ -26,7 +36,7 @@ def parse_args() -> argparse.Namespace:
     t.add_argument("--transcript", choices=["whisper", "youtube"], default="whisper",
                    help="speech recognition locally, or the captions YouTube already has (fast, lower quality)")
     t.add_argument("--device", choices=["auto", "cpu", "cuda"], default="auto")
-    t.add_argument("--model", help="faster-whisper model (default: large-v3-turbo on cuda, small on cpu)")
+    t.add_argument("--whisper-model", help="faster-whisper model (default: large-v3-turbo on cuda, small on cpu)")
     t.add_argument("--compute-type", help="CTranslate2 compute type (default: float16 on cuda, int8 on cpu)")
     t.add_argument("--language", help="spoken language code, e.g. en (default: auto-detect)")
 
@@ -41,23 +51,24 @@ def parse_args() -> argparse.Namespace:
                    help="slide area as ffmpeg crop w:h:x:y, 'auto' to have a vision model find it, or 'none' "
                         "for the full frame; used for change detection and the saved images, to cut away a "
                         "speaker camera or conference banner")
-    s.add_argument("--crop-backend", choices=["claude", "ollama"], default="claude",
-                   help="model used by --crop auto (ollama uses --ollama-vision-model)")
+
+    m = p.add_argument_group("LLM (used by --crop auto and the report)")
+    m.add_argument("--llm", choices=sorted(ADAPTERS), default="claude",
+                   help="claude runs the Claude Code CLI; ollama is fully local")
+    m.add_argument("--llm-model", help="model name for the LLM backend (default: the backend's own default)")
+    m.add_argument("--ollama-url", default=DEFAULT_OLLAMA_URL, help="Ollama server used by --llm ollama")
 
     r = p.add_argument_group("report")
-    r.add_argument("--report", choices=["none", "claude", "ollama"], default="none")
+    r.add_argument("--report", action=argparse.BooleanOptionalAction, default=True,
+                   help="write report.md with the LLM")
     r.add_argument("--prompt", type=Path, help="Markdown file replacing the report-writing instructions "
                                               "(default: the bundled prompts/report.md)")
-    r.add_argument("--claude-model", help="model for `claude -p`")
-    r.add_argument("--ollama-url", default="http://localhost:11434")
-    r.add_argument("--ollama-vision-model", default="qwen2.5vl:7b", help="describes each slide")
-    r.add_argument("--ollama-model", default="qwen2.5vl:7b", help="writes the report")
-    r.add_argument("--ollama-ctx", type=int, default=32768, help="context window for the report request")
-    return p.parse_args()
+    return p.parse_args(argv)
 
 
-def main() -> None:
-    args = parse_args()
+def main(argv: list[str] | None = None) -> None:
+    args = parse_args(argv)
+    llm = make_llm(args.llm, args.llm_model, args.ollama_url)
     url = args.source if download.is_url(args.source) else None
     if url:
         meta = download.fetch_info(url)
@@ -88,7 +99,7 @@ def main() -> None:
 
             device = resolve_device(args.device)
             audio = download.download_audio(url, media) if url else path
-            segments = whisper_transcript(audio, device, args.model, args.compute_type, args.language)
+            segments = whisper_transcript(audio, device, args.whisper_model, args.compute_type, args.language)
         transcript_file.write_text(json.dumps(segments, indent=2))
 
     # Slides
@@ -105,12 +116,7 @@ def main() -> None:
             if crop_file.exists() and not args.force:
                 crop = json.loads(crop_file.read_text())["crop"]
             else:
-                model = args.claude_model if args.crop_backend == "claude" else args.ollama_vision_model
-                try:
-                    crop = auto_crop(video, outdir, args.crop_backend, model, args.ollama_url)
-                except (Exception, SystemExit) as e:
-                    log(f"  Automatic crop failed ({e}); using the full frame. Pass --crop to set it by hand.")
-                    crop = None
+                crop = auto_crop(video, outdir, llm)
         slides = detect_slides(video, outdir / "slides", args.slide_interval, args.slide_threshold,
                                args.min_slide_duration, crop)
         slides_file.write_text(json.dumps(slides, indent=2))
@@ -120,13 +126,10 @@ def main() -> None:
         shutil.rmtree(media, ignore_errors=True)
 
     # Report
-    if args.report == "claude":
-        report.claude_report(outdir, args.claude_model, args.prompt)
-    elif args.report == "ollama":
-        if slides:
-            log("Describing slides with Ollama")
-            report.describe_slides(outdir, slides, args.ollama_url, args.ollama_vision_model)
-        text_doc = render_markdown(meta, slides, segments, with_descriptions=True)
-        report.ollama_report(outdir, text_doc, args.ollama_url, args.ollama_model, args.ollama_ctx, args.prompt)
+    if args.report:
+        try:
+            report.write_report(outdir, slides, llm, args.prompt)
+        except LLMError as e:
+            raise SystemExit(f"Report failed: {e}") from None
 
-    log(f"Done: {outdir / 'talk.md'}" + (f", {outdir / 'report.md'}" if args.report != "none" else ""))
+    log(f"Done: {outdir / 'talk.md'}" + (f", {outdir / 'report.md'}" if args.report else ""))

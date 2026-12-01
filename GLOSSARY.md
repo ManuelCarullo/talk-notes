@@ -1,0 +1,25 @@
+# Glossary
+
+Terms used in talk-notes' code, docs and reviews.
+
+**Talk**: one recorded presentation, given as a video URL or a local video file.
+
+**Source**: where a talk comes from: a URL that yt-dlp can download, or a local file. Provides the talk's metadata, audio, video and (for URLs) captions.
+
+**Talk folder**: the output folder of one talk, `out/<title>-<id>/`. Holds `meta.json`, `transcript.json`, `slides.json`, `slides/`, `crop/`, `talk.md` and `report.md`.
+
+**Transcript**: the talk's speech as timed segments, from Whisper or the source's captions.
+
+**Slide**: one stretch of the video showing the same picture, saved as one image with its start and end time. Includes screen shares and demos, not only slide decks.
+
+**Crop**: the region of the video frame that shows the slides, as ffmpeg `w:h:x:y`. Found automatically by the LLM (`--crop auto`), given by hand, or none (full frame).
+
+**Report**: `report.md`, written by the LLM from `talk.md` and the slide images, following `prompts/report.md`.
+
+**Talk type**: the report's classification of a talk (problem-solving story, argument, tutorial, catalogue, product demo, mixed), which picks the report's outline.
+
+**Label**: the tag that starts each point in a report: Problem, Cause, Evidence, Solution, Recommendation, Opinion or Caveat.
+
+**LLM backend**: a way to ask an LLM a question about text and image files (`--llm`): Claude Code or Ollama.
+
+**Adapter**: the module in `llm/` that implements one LLM backend behind `ask(prompt, files)`. `FakeLLM` is the adapter for tests.
