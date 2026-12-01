@@ -82,7 +82,8 @@ The report is rewritten automatically when `talk.md`, the slide images, the prom
 `--llm` picks the backend for `--crop auto` and the report; `--llm-model` overrides its default model.
 
 - `claude` (default) runs the Claude Code CLI (`claude -p`) read-only in the output folder. It reads `talk.md` and every slide image itself.
-- `ollama` talks to a local Ollama server (`--ollama-url`, default `http://localhost:11434`; model default `qwen2.5vl:7b`). With more than a few images, it first describes each slide image on its own, cached in `.llm-cache/` in the output folder, then writes the report from text. A 7B vision model needs roughly 8 GB of RAM/VRAM and is slow on CPU. Small local models follow the report format less reliably than Claude.
+- `ollama` talks to a local Ollama server (`--ollama-url`, default `http://localhost:11434`; model default `qwen2.5vl:7b`). Images are sent at most 1024 px wide. With more than 8 images (the report), it first describes each slide image on its own, cached in `.llm-cache/` in the output folder, then writes the report from text.
+  - Use a 7B or larger vision model, ideally on a GPU. Tested with `qwen2.5vl:3b` on a 4-core CPU: a 3-minute clip took 36 minutes, the automatic crop outlined almost the whole frame, and the report was a slide-by-slide summary without the report format. If the crop is wrong, pass `--crop` by hand.
 
 ## Using the output
 

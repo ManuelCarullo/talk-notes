@@ -1,5 +1,6 @@
 import base64
 import hashlib
+import io
 import json
 import re
 import urllib.error
@@ -8,15 +9,20 @@ import urllib.request
 from collections.abc import Sequence
 from pathlib import Path
 
+from PIL import Image
+
 from talk_notes.llm.base import LLMError, common_dir, is_image
 from talk_notes.util import log
 
 DEFAULT_URL = "http://localhost:11434"
 DEFAULT_MODEL = "qwen2.5vl:7b"
 NUM_CTX = 32768
-# Local vision models handle a few images per request; above this, images are described one by
-# one first and the request is sent as text only.
-MAX_INLINE_IMAGES = 4
+# Images are sent at most this large (long side, pixels): enough for slide text and for finding
+# a layout, and much faster than full HD on CPU. Answers about geometry are in fractions anyway.
+MAX_IMAGE_SIDE = 1024
+# Above this many images per request, images are described one by one first and the request is
+# sent as text only. Eight images at MAX_IMAGE_SIDE fit well within NUM_CTX.
+MAX_INLINE_IMAGES = 8
 CACHE_DIR = ".llm-cache"
 
 DESCRIBE_PROMPT = """\
@@ -24,6 +30,21 @@ This image is from a recorded tech talk. Transcribe all text on it exactly, keep
 (headings, bullets, code blocks). Then describe any diagram, chart or picture in one or two
 sentences. If it shows no slide or screen (only the speaker or audience), answer just: NO SLIDE.
 """
+
+
+def _encode(image: Path) -> bytes:
+    """The image's bytes, downscaled to MAX_IMAGE_SIDE if it is larger."""
+    try:
+        with Image.open(image) as im:
+            if max(im.size) <= MAX_IMAGE_SIDE:
+                return image.read_bytes()
+            im = im.convert("RGB")
+            im.thumbnail((MAX_IMAGE_SIDE, MAX_IMAGE_SIDE))
+            buf = io.BytesIO()
+            im.save(buf, "JPEG", quality=90)
+            return buf.getvalue()
+    except OSError as e:
+        raise LLMError(f"cannot read image {image}: {e}") from None
 
 
 class OllamaLLM:
@@ -60,7 +81,8 @@ class OllamaLLM:
         return self._chat("".join(parts), [])
 
     def _describe(self, image: Path, cache: Path) -> str:
-        key = hashlib.sha256(self.model.encode() + DESCRIBE_PROMPT.encode() + image.read_bytes()).hexdigest()
+        key = hashlib.sha256(self.model.encode() + DESCRIBE_PROMPT.encode() + str(MAX_IMAGE_SIDE).encode()
+                             + image.read_bytes()).hexdigest()
         cached = cache / f"{key}.txt"
         if cached.exists():
             return cached.read_text()
@@ -72,7 +94,7 @@ class OllamaLLM:
     def _chat(self, content: str, images: Sequence[Path]) -> str:
         message = {"role": "user", "content": content}
         if images:
-            message["images"] = [base64.b64encode(f.read_bytes()).decode() for f in images]
+            message["images"] = [base64.b64encode(_encode(f)).decode() for f in images]
         body = json.dumps({"model": self.model, "messages": [message], "stream": False,
                            "options": {"num_ctx": NUM_CTX}}).encode()
         req = urllib.request.Request(f"{self.url}/api/chat", body, {"Content-Type": "application/json"})

@@ -1,3 +1,5 @@
+import base64
+import io
 import json
 import os
 import stat
@@ -6,6 +8,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
 import pytest
+from PIL import Image
 
 from talk_notes.llm import ADAPTERS, ClaudeCodeLLM, FakeLLM, LLMError, OllamaLLM, make_llm
 from talk_notes.llm import ollama as ollama_module
@@ -129,12 +132,12 @@ def ollama_stub():
     stub.server.shutdown()
 
 
-def _images(folder: Path, n: int) -> list[Path]:
+def _images(folder: Path, n: int, size=(64, 36)) -> list[Path]:
     folder.mkdir(parents=True, exist_ok=True)
     paths = []
     for i in range(n):
         p = folder / f"slide_{i:03d}.jpg"
-        p.write_bytes(f"image {i}".encode())
+        Image.new("RGB", size, (i * 20 % 256, 100, 150)).save(p)
         paths.append(p)
     return paths
 
@@ -178,3 +181,18 @@ def test_ollama_describes_many_images_first_and_caches_descriptions(tmp_path, ol
 def test_ollama_unreachable_raises_llm_error():
     with pytest.raises(LLMError, match="cannot reach Ollama"):
         OllamaLLM(url="http://127.0.0.1:9").ask("hi")
+
+
+def test_ollama_downscales_large_images(tmp_path, ollama_stub):
+    (image,) = _images(tmp_path, 1, size=(1920, 1080))
+    OllamaLLM("m", ollama_stub.url).ask("Where are the slides?", [image])
+    sent = ollama_stub.requests[0]["messages"][0]["images"][0]
+    with Image.open(io.BytesIO(base64.b64decode(sent))) as im:
+        assert im.size == (ollama_module.MAX_IMAGE_SIDE, 576)
+
+
+def test_ollama_unreadable_image_raises_llm_error(tmp_path, ollama_stub):
+    bad = tmp_path / "broken.jpg"
+    bad.write_bytes(b"not an image")
+    with pytest.raises(LLMError, match="cannot read image"):
+        OllamaLLM("m", ollama_stub.url).ask("hi", [bad])
