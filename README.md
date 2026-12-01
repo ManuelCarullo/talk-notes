@@ -82,3 +82,8 @@ To rewrite an existing report with a new prompt, re-run the same command: the tr
 ## Using the output
 
 Copy the talk folder (or just `report.md` plus `slides/`) into a repo's docs and point Claude Code at it, e.g. from `CLAUDE.md`: `See docs/talks/<name>/report.md for ...`. `talk.md` remains the source of truth for exact quotes.
+
+## License
+
+MIT, see [LICENSE](LICENSE). The license covers talk-notes itself, not what it produces: transcripts, slide images and reports are derived from the talks and remain subject to their copyright and the hosting site's terms. Only process talks you have the right to use, and do not publish the output unless you are allowed to.
+
