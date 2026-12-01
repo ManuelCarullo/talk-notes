@@ -61,7 +61,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     s.add_argument("--slide-interval", type=float, default=2.0, help="seconds between sampled frames")
     s.add_argument("--slide-threshold", type=int, default=12,
                    help="perceptual-hash bit difference that counts as a new slide (lower = more slides)")
-    s.add_argument("--min-slide-duration", type=float, default=4.0, help="ignore pictures shown for less than this")
+    s.add_argument("--min-slide-duration", type=float, default=4.0,
+                   help="shortest slide in seconds; raise it for live coding to get fewer, fuller slides")
     s.add_argument("--crop", default="auto",
                    help="slide area as ffmpeg crop w:h:x:y, 'auto' to have a vision model find it, or 'none' "
                         "for the full frame; used for change detection and the saved images, to cut away a "

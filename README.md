@@ -55,10 +55,10 @@ Benchmarked on a 5-minute clip of a clear English talk, on a 4-core CPU with int
 
 ### Slides
 
-A frame is sampled every `--slide-interval` seconds and perceptually hashed. A new slide starts when the picture changes by more than `--slide-threshold` bits. The last frame of each stretch is saved, so incremental builds are captured complete.
+A frame is sampled every `--slide-interval` seconds and perceptually hashed. A new slide starts where the frames after a point differ from the frames before it by more than `--slide-threshold` bits; a single odd frame (a flash, a camera cut) doesn't count. Slides last at least `--min-slide-duration` seconds. While the screen keeps changing (live coding, scrolling, an embedded video), a slide is taken at least every 20 seconds. Each slide's image is its last frame, so incremental builds are captured complete.
 
-- Too many near-duplicates (live coding, video clips): raise `--slide-threshold` or `--min-slide-duration`.
-- Missed slides: lower `--slide-threshold`.
+- Too many near-duplicates: raise `--min-slide-duration` (e.g. 8 or 12 for live coding, where every command is a large change), or `--slide-threshold` for small changes such as a cursor or an animated logo.
+- Missed slides: lower `--slide-threshold`. A higher threshold never gives more slides.
 - Conference layouts (slides in a box, speaker camera, rotating banner) split every banner change into a new slide. `--crop auto`, the default, fixes this. The crop is used for detection and for the saved images.
   - `--crop auto` samples 8 frames and asks a vision model for the slide area. It uses the `--llm` backend. The model's rough box is then snapped to the real edges in the frames.
   - The model answers "no crop" when the slides fill the frame, including when a small speaker camera sits on top of them.
