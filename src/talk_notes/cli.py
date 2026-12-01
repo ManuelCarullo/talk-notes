@@ -1,7 +1,5 @@
 import argparse
-import json
-import shutil
-from dataclasses import asdict
+import hashlib
 from pathlib import Path
 
 from talk_notes import report
@@ -9,18 +7,29 @@ from talk_notes.crop import auto_crop
 from talk_notes.llm import ADAPTERS, DEFAULT_OLLAMA_URL, LLMError, make_llm
 from talk_notes.render import render_markdown
 from talk_notes.source import SourceError, open_source
-from talk_notes.transcript import METHODS, get_transcript
+from talk_notes.talk_folder import STEPS, TalkFolder
+from talk_notes.transcript import METHODS, get_transcript, transcript_params
 from talk_notes.slides import detect_slides
-from talk_notes.util import log, slugify
+from talk_notes.util import log
 
 
 class _HelpFormatter(argparse.ArgumentDefaultsHelpFormatter):
     """Show defaults only where there is one worth showing."""
 
     def _get_help_string(self, action: argparse.Action) -> str:
-        if action.default in (None, False) or action.default is argparse.SUPPRESS:
+        if action.default in (None, False, set()) or action.default is argparse.SUPPRESS:
             return action.help or ""
         return super()._get_help_string(action)
+
+
+def _steps(value: str) -> set[str]:
+    steps = {s.strip() for s in value.split(",") if s.strip()}
+    if steps == {"all"}:
+        return set(STEPS)
+    unknown = steps - set(STEPS)
+    if unknown:
+        raise argparse.ArgumentTypeError(f"unknown step(s): {', '.join(sorted(unknown))}")
+    return steps
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
@@ -32,7 +41,9 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("source", help="video URL (anything yt-dlp supports) or local video file")
     p.add_argument("-o", "--out", type=Path, default=Path("out"), help="parent output directory")
     p.add_argument("--name", help="output folder name (default: from the title)")
-    p.add_argument("--force", action="store_true", help="redo every step instead of reusing earlier outputs")
+    p.add_argument("--redo", type=_steps, default=set(), metavar="STEPS",
+                   help="redo these steps even if their results are still valid: comma-separated from "
+                        f"{', '.join(STEPS)}, or 'all'. Steps whose options changed are redone automatically")
     p.add_argument("--keep-media", action="store_true", help="keep downloaded video/audio after processing")
 
     t = p.add_argument_group("transcript")
@@ -80,52 +91,51 @@ def main(argv: list[str] | None = None) -> None:
         raise SystemExit(f"Report failed: {e}") from None
 
 
+def _sha256(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
 def run(args: argparse.Namespace) -> None:
     llm = make_llm(args.llm, args.llm_model, args.ollama_url)
     source = open_source(args.source)
-    meta = source.meta
+    folder = TalkFolder.for_talk(args.out, source.meta, args.name, args.redo)
+    log(f"Output: {folder.root}")
 
-    name = args.name or slugify(meta.title) + (f"-{meta.id}" if meta.id else "")
-    outdir = (args.out / name).resolve()
-    media = outdir / "media"
-    outdir.mkdir(parents=True, exist_ok=True)
-    (outdir / "meta.json").write_text(json.dumps(asdict(meta), indent=2))
-    log(f"Output: {outdir}")
+    params = transcript_params(args.transcript, args.language, args.device, args.whisper_model, args.compute_type)
+    segments = folder.cached("transcript", params,
+                             lambda: get_transcript(source, params, folder.media_dir, args.device))
 
-    # Transcript
-    transcript_file = outdir / "transcript.json"
-    if transcript_file.exists() and not args.force:
-        segments = json.loads(transcript_file.read_text())
-    else:
-        segments = get_transcript(source, args.transcript, media, args.language, args.device,
-                                  args.whisper_model, args.compute_type)
-        transcript_file.write_text(json.dumps(segments, indent=2))
+    slides = []
+    if not args.no_slides:
+        if args.crop == "auto":
+            result = folder.cached("crop", {"crop": "auto", "llm": llm.name},
+                                   lambda: auto_crop(source.video(folder.media_dir, args.max_height),
+                                                     folder.crop_dir, llm))
+            crop = result["crop"] if result else None
+        else:
+            crop = None if args.crop == "none" else args.crop
+            folder.cached("crop", {"crop": args.crop}, lambda: {"crop": crop})
 
-    # Slides
-    slides_file = outdir / "slides.json"
-    if args.no_slides:
-        slides = []
-    elif slides_file.exists() and not args.force:
-        slides = json.loads(slides_file.read_text())
-    else:
-        video = source.video(media, args.max_height)
-        crop = None if args.crop == "none" else args.crop
-        if crop == "auto":
-            crop_file = outdir / "crop" / "crop.json"
-            if crop_file.exists() and not args.force:
-                crop = json.loads(crop_file.read_text())["crop"]
-            else:
-                crop = auto_crop(video, outdir, llm)
-        slides = detect_slides(video, outdir / "slides", args.slide_interval, args.slide_threshold,
-                               args.min_slide_duration, crop)
-        slides_file.write_text(json.dumps(slides, indent=2))
+        def find_slides() -> list[dict]:
+            found = detect_slides(source.video(folder.media_dir, args.max_height), folder.slides_dir,
+                                  args.slide_interval, args.slide_threshold, args.min_slide_duration, crop)
+            return [{**s, "image": folder.relative(s["image"])} for s in found]
 
-    (outdir / "talk.md").write_text(render_markdown(meta, slides, segments, source.link))
-    if not args.keep_media:
-        shutil.rmtree(media, ignore_errors=True)
+        params = {"interval": args.slide_interval, "threshold": args.slide_threshold,
+                  "min_duration": args.min_slide_duration, "max_height": args.max_height, "crop": crop}
+        # Slides from before talk-notes.json without a recorded crop were made from the full frame.
+        legacy = params if folder.was_adopted("crop") else {**params, "crop": None}
+        slides = folder.cached("slides", params, find_slides, legacy_params=legacy)
 
-    # Report
+    folder.talk_md.write_text(render_markdown(source.meta, slides, segments, source.link))
+    folder.finish(args.keep_media)
+
     if args.report:
-        report.write_report(outdir, slides, llm, args.prompt)
+        prompt = report.load_prompt(args.prompt)
+        images = [folder.root / s["image"] for s in slides]
+        params = {"talk_md": _sha256(folder.talk_md.read_bytes()),
+                  "slides": _sha256(b"".join(i.read_bytes() for i in images)),
+                  "prompt": _sha256(prompt.encode()), "llm": llm.name}
+        folder.cached("report", params, lambda: report.generate_report(folder.talk_md, images, llm, prompt))
 
-    log(f"Done: {outdir / 'talk.md'}" + (f", {outdir / 'report.md'}" if args.report else ""))
+    log(f"Done: {folder.talk_md}" + (f", {folder.report_md}" if args.report else ""))

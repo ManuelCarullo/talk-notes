@@ -25,7 +25,7 @@ uv run talk-notes ~/Videos/talk.mp4 --device cuda --llm ollama                  
 uv run talk-notes "https://www.youtube.com/watch?v=VIDEO_ID" --no-report --crop none  # no LLM at all
 ```
 
-The source is a local video file or any URL yt-dlp supports. Timestamps in `talk.md` link into the video for YouTube; other sources get plain timestamps. Output goes to `out/<title>-<id>/`. Steps whose output already exists are reused (the report is always rewritten). Pass `--force` to redo everything.
+The source is a local video file or any URL yt-dlp supports. Timestamps in `talk.md` link into the video for YouTube; other sources get plain timestamps. Output goes to `out/<title>-<id>/`. Each step (transcript, crop, slides, report) is reused on the next run while the options that affect it are unchanged; `talk-notes.json` in the output folder records them. Changing an option redoes that step and the steps that depend on its result, e.g. a new `--slide-threshold` redoes the slides and the report but not the transcript. `--redo slides,report` (or `--redo all`) forces steps to run again.
 
 ### Transcription
 
@@ -62,11 +62,11 @@ A frame is sampled every `--slide-interval` seconds and perceptually hashed. A n
 - Conference layouts (slides in a box, speaker camera, rotating banner) split every banner change into a new slide. `--crop auto`, the default, fixes this. The crop is used for detection and for the saved images.
   - `--crop auto` samples 8 frames and asks a vision model for the slide area. It uses the `--llm` backend. The model's rough box is then snapped to the real edges in the frames.
   - The model answers "no crop" when the slides fill the frame, including when a small speaker camera sits on top of them.
-  - The result is cached in `crop/crop.json`. `crop/preview.jpg` shows the chosen box in red, so check it.
+  - The result is recorded in `talk-notes.json`. `crop/preview.jpg` shows the chosen box in red, so check it. `--redo crop` asks again.
   - It was tested on four talks: two boxed conference layouts landed within 4 px of a hand-measured crop, and two full-frame talks correctly got no crop.
   - If the LLM call fails (no `claude` CLI, Ollama down), the full frame is used. `--crop none` skips the step.
   - To set the box by hand, pass `--crop w:h:x:y` (ffmpeg crop syntax, in source pixels), e.g. `--crop 1472:828:430:15` for AI Engineer 2026 recordings.
-- To redo the slides only, delete `slides.json` (and `crop/` for a fresh auto crop) and re-run; the transcript is reused. Add `--keep-media` while experimenting so the video isn't downloaded again.
+- Changing any slide option redoes only the slides (and the report). Add `--keep-media` while experimenting so the video isn't downloaded again.
 - If the speaker published the deck (Speaker Deck, a conference site), those slides will be sharper than video frames.
 
 ### Report
@@ -75,7 +75,7 @@ A frame is sampled every `--slide-interval` seconds and perceptually hashed. A n
 
 `--no-report` skips the report. `--prompt my-prompt.md` replaces the writing instructions (default: [`src/talk_notes/prompts/report.md`](src/talk_notes/prompts/report.md)). The tool still adds which files to read, so a custom prompt works with both backends. `{{ISSUES_URL}}` in a prompt is replaced with the `Issues` URL from `pyproject.toml`.
 
-To rewrite an existing report with a new prompt, re-run the same command: the transcript and slides are reused.
+The report is rewritten automatically when `talk.md`, the slide images, the prompt or the LLM change; `--redo report` forces it.
 
 ### LLM backends
 

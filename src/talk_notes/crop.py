@@ -112,31 +112,30 @@ def _preview(frame: Path, crop: str | None, dest: Path) -> None:
     im.save(dest, quality=85)
 
 
-def auto_crop(video: Path, outdir: Path, llm: LLM) -> str | None:
-    """Return an ffmpeg crop `w:h:x:y` for the presentation area, or None to use the full frame.
+def auto_crop(video: Path, work_dir: Path, llm: LLM) -> dict | None:
+    """Find the presentation area: {"crop": "w:h:x:y" or None for the full frame, "layout", "model_box"}.
 
-    If the LLM fails or answers nonsense, logs why and returns None without caching anything.
+    Writes `preview.jpg` (the chosen box in red) into `work_dir`. If the LLM fails or answers
+    nonsense, logs why and returns None, so the caller can fall back without caching a result.
     """
-    work = outdir / "crop"
     log(f"Finding the slide area with {llm.name}")
-    frames = _sample(video, work)
+    frames = _sample(video, work_dir)
     try:
-        box, layout = _ask_model(frames, llm)
-    except (LLMError, ValueError) as e:
-        log(f"  Automatic crop failed ({e}); using the full frame. Pass --crop to set it by hand.")
+        try:
+            box, layout = _ask_model(frames, llm)
+        except (LLMError, ValueError) as e:
+            log(f"  Automatic crop failed ({e}); using the full frame. Pass --crop to set it by hand.")
+            return None
+        log(f"  Layout: {layout}")
+        crop = None
+        if box is not None:
+            w, h, x, y = _refine(frames, box)
+            full_w, full_h = Image.open(frames[0]).size
+            if w * h <= 0.95 * full_w * full_h:
+                crop = f"{w}:{h}:{x}:{y}"
+        _preview(frames[len(frames) // 2], crop, work_dir / "preview.jpg")
+    finally:
         for f in frames:
             f.unlink()
-        return None
-    log(f"  Layout: {layout}")
-    if box is None:
-        crop = None
-    else:
-        w, h, x, y = _refine(frames, box)
-        full_w, full_h = Image.open(frames[0]).size
-        crop = None if w * h > 0.95 * full_w * full_h else f"{w}:{h}:{x}:{y}"
-    _preview(frames[len(frames) // 2], crop, work / "preview.jpg")
-    for f in frames:
-        f.unlink()
-    log(f"  Crop: {crop or 'none (full frame)'}; check {work / 'preview.jpg'}")
-    (work / "crop.json").write_text(json.dumps({"crop": crop, "layout": layout, "model_box": box}, indent=2))
-    return crop
+    log(f"  Crop: {crop or 'none (full frame)'}; check {work_dir / 'preview.jpg'}")
+    return {"crop": crop, "layout": layout, "model_box": box}

@@ -34,11 +34,7 @@ Input: talk.md is the talk's transcript grouped by slide; the slide images it re
 provided. Output only the report Markdown, with no preamble or closing remarks."""
 
 
-def write_report(outdir: Path, slides: list[dict], llm: LLM, prompt_file: Path | None) -> Path:
-    """Write report.md from talk.md and the slide images. Raises LLMError."""
+def generate_report(talk_md: Path, images: list[Path], llm: LLM, prompt: str) -> str:
+    """The report's Markdown, from talk.md and the slide images, following `prompt`. Raises LLMError."""
     log(f"Writing report.md with {llm.name}")
-    files = [outdir / "talk.md", *(outdir / s["image"] for s in slides if s.get("image"))]
-    report = llm.ask(load_prompt(prompt_file) + INPUT_NOTE, files)
-    path = outdir / "report.md"
-    path.write_text(report + "\n")
-    return path
+    return llm.ask(prompt + INPUT_NOTE, [talk_md, *images]) + "\n"

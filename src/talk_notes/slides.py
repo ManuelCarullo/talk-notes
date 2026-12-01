@@ -79,7 +79,7 @@ def detect_slides(
         end = (last + 1) * interval
         name = f"slide_{n:03d}.jpg"
         _extract_frame(video, last * interval, slides_dir / name, crop)
-        slides.append({"index": n, "start": start, "end": end, "image": f"slides/{name}"})
+        slides.append({"index": n, "start": start, "end": end, "image": str(slides_dir / name)})
     if slides:
         slides[0]["start"] = 0.0
     log(f"  {len(slides)} slides from {len(frames)} sampled frames ({hms(len(frames) * interval)})")

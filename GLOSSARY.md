@@ -6,7 +6,11 @@ Terms used in talk-notes' code, docs and reviews.
 
 **Source**: where a talk comes from: a URL that yt-dlp can download, or a local file. Provides the talk's metadata, audio, video and (for URLs) captions.
 
-**Talk folder**: the output folder of one talk, `out/<title>-<id>/`. Holds `meta.json`, `transcript.json`, `slides.json`, `slides/`, `crop/`, `talk.md` and `report.md`.
+**Talk folder**: the output folder of one talk, `out/<title>-<id>/`. Holds `meta.json`, `transcript.json`, `slides.json`, `slides/`, `crop/preview.jpg`, `talk.md`, `report.md` and the manifest.
+
+**Manifest**: `talk-notes.json` in a talk folder. Records each step's parameters (and the crop result), so a step is reused until its parameters change.
+
+**Step**: one cached stage of the pipeline: transcript, crop, slides or report.
 
 **Transcript**: the talk's speech as timed segments, from Whisper or the source's captions.
 

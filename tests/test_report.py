@@ -1,49 +1,42 @@
 import pytest
 
 from talk_notes.llm import FakeLLM, LLMError
-from talk_notes.report import write_report
+from talk_notes.report import generate_report, load_prompt
 
 
 @pytest.fixture
-def talk_dir(tmp_path):
+def talk(tmp_path):
     (tmp_path / "slides").mkdir()
-    (tmp_path / "talk.md").write_text("# Talk\n")
-    slides = []
+    talk_md = tmp_path / "talk.md"
+    talk_md.write_text("# Talk\n")
+    images = []
     for i in (1, 2):
-        (tmp_path / "slides" / f"slide_00{i}.jpg").write_bytes(b"jpg")
-        slides.append({"index": i, "start": 0.0, "end": 1.0, "image": f"slides/slide_00{i}.jpg"})
-    return tmp_path, slides
+        images.append(tmp_path / "slides" / f"slide_00{i}.jpg")
+        images[-1].write_bytes(b"jpg")
+    return talk_md, images
 
 
-def test_sends_talk_and_slides_and_writes_the_answer(talk_dir):
-    outdir, slides = talk_dir
+def test_sends_talk_and_slides_and_returns_the_answer(talk):
+    talk_md, images = talk
     llm = FakeLLM(["# Report"])
 
-    path = write_report(outdir, slides, llm, None)
+    assert generate_report(talk_md, images, llm, load_prompt(None)) == "# Report\n"
 
-    assert path.read_text() == "# Report\n"
     prompt, files = llm.calls[0]
-    assert files == [outdir / "talk.md", outdir / "slides/slide_001.jpg", outdir / "slides/slide_002.jpg"]
+    assert files == [talk_md, *images]
     assert "**Talk type:**" in prompt  # bundled prompt
     assert "{{ISSUES_URL}}" not in prompt and "/issues" in prompt
     assert prompt.rstrip().endswith("no preamble or closing remarks.")
 
 
-def test_custom_prompt_replaces_the_instructions(talk_dir, tmp_path_factory):
-    outdir, slides = talk_dir
-    custom = tmp_path_factory.mktemp("p") / "prompt.md"
+def test_custom_prompt_replaces_the_instructions(tmp_path):
+    custom = tmp_path / "prompt.md"
     custom.write_text("Write a haiku. Bugs go to {{ISSUES_URL}}")
-    llm = FakeLLM(["haiku"])
-
-    write_report(outdir, slides, llm, custom)
-
-    prompt = llm.calls[0][0]
-    assert prompt.startswith("Write a haiku. Bugs go to http")
-    assert "**Talk type:**" not in prompt and "talk.md is the talk's transcript" in prompt
+    prompt = load_prompt(custom)
+    assert prompt.startswith("Write a haiku. Bugs go to http") and "**Talk type:**" not in prompt
 
 
-def test_llm_errors_propagate_and_write_nothing(talk_dir):
-    outdir, slides = talk_dir
+def test_llm_errors_propagate(talk):
+    talk_md, images = talk
     with pytest.raises(LLMError):
-        write_report(outdir, slides, FakeLLM([LLMError("down")]), None)
-    assert not (outdir / "report.md").exists()
+        generate_report(talk_md, images, FakeLLM([LLMError("down")]), load_prompt(None))

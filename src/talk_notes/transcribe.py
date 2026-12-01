@@ -43,6 +43,13 @@ def resolve_device(device: str) -> str:
     return "cuda" if ctranslate2.get_cuda_device_count() > 0 else "cpu"
 
 
+def whisper_settings(device: str, model: str | None, compute_type: str | None) -> tuple[str, str, str]:
+    """(device, model, compute_type) with "auto" and missing values resolved to the defaults."""
+    device = resolve_device(device)
+    default_model, default_ct = DEFAULTS[device]
+    return device, model or default_model, compute_type or default_ct
+
+
 def whisper_transcript(audio: Path, device: str, model: str | None, compute_type: str | None, language: str | None) -> list[dict]:
     from faster_whisper import WhisperModel
 
