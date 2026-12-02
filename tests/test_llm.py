@@ -102,6 +102,7 @@ class _OllamaStub:
 
     def __init__(self, answer: str = "ok"):
         self.requests: list[dict] = []
+        self.done_reason = "stop"
         stub = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -110,7 +111,7 @@ class _OllamaStub:
                 stub.requests.append(body)
                 content = f"described {len(stub.requests)}" if body["messages"][0].get("images") and \
                     body["messages"][0]["content"] == ollama_module.DESCRIBE_PROMPT else stub.answer
-                data = json.dumps({"message": {"content": content}}).encode()
+                data = json.dumps({"message": {"content": content}, "done_reason": stub.done_reason}).encode()
                 self.send_response(200)
                 self.send_header("Content-Type", "application/json")
                 self.end_headers()
@@ -167,6 +168,8 @@ def test_ollama_describes_many_images_first_and_caches_descriptions(tmp_path, ol
     llm = OllamaLLM("m", ollama_stub.url)
 
     llm.ask("Prompt.", [talk, *images])
+    limits = [r["options"]["num_predict"] for r in ollama_stub.requests]
+    assert limits == [ollama_module.MAX_DESCRIPTION_TOKENS] * len(images) + [ollama_module.MAX_ANSWER_TOKENS]
     n_images = len(images)
     final = ollama_stub.requests[-1]["messages"][0]
     assert len(ollama_stub.requests) == n_images + 1
@@ -176,6 +179,15 @@ def test_ollama_describes_many_images_first_and_caches_descriptions(tmp_path, ol
     llm.ask("Again.", [talk, *images])
     assert len(ollama_stub.requests) == n_images + 2  # descriptions came from the cache
     assert len(list((tmp_path / ollama_module.CACHE_DIR).glob("*.txt"))) == n_images
+
+
+@pytest.mark.parametrize("n_images", [0, ollama_module.MAX_INLINE_IMAGES + 1])
+def test_ollama_cut_off_answer_raises_llm_error_and_is_not_cached(tmp_path, ollama_stub, n_images):
+    ollama_stub.done_reason = "length"
+    with pytest.raises(LLMError, match="length limit"):
+        OllamaLLM("m", ollama_stub.url).ask("Prompt.", _images(tmp_path / "slides", n_images))
+    assert len(ollama_stub.requests) == 1
+    assert not list((tmp_path / ollama_module.CACHE_DIR).glob("*.txt"))
 
 
 def test_ollama_unreachable_raises_llm_error():

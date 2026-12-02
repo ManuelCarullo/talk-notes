@@ -17,6 +17,10 @@ from talk_notes.util import log
 DEFAULT_URL = "http://localhost:11434"
 DEFAULT_MODEL = "qwen2.5vl:7b"
 NUM_CTX = 32768
+# Longest answers allowed, in tokens. Small models can get stuck repeating themselves, which
+# otherwise goes on until the context is full. Thinking tokens count towards the limit.
+MAX_ANSWER_TOKENS = 8192
+MAX_DESCRIPTION_TOKENS = 2048
 # Images are sent at most this large (long side, pixels): enough for slide text and for finding
 # a layout, and much faster than full HD on CPU. Answers about geometry are in fractions anyway.
 MAX_IMAGE_SIDE = 1024
@@ -86,17 +90,17 @@ class OllamaLLM:
         cached = cache / f"{key}.txt"
         if cached.exists():
             return cached.read_text()
-        text = self._chat(DESCRIBE_PROMPT, [image])
+        text = self._chat(DESCRIBE_PROMPT, [image], MAX_DESCRIPTION_TOKENS)
         cache.mkdir(parents=True, exist_ok=True)
         cached.write_text(text)
         return text
 
-    def _chat(self, content: str, images: Sequence[Path]) -> str:
+    def _chat(self, content: str, images: Sequence[Path], max_tokens: int = MAX_ANSWER_TOKENS) -> str:
         message = {"role": "user", "content": content}
         if images:
             message["images"] = [base64.b64encode(_encode(f)).decode() for f in images]
         body = json.dumps({"model": self.model, "messages": [message], "stream": False,
-                           "options": {"num_ctx": NUM_CTX}}).encode()
+                           "options": {"num_ctx": NUM_CTX, "num_predict": max_tokens}}).encode()
         req = urllib.request.Request(f"{self.url}/api/chat", body, {"Content-Type": "application/json"})
         try:
             with self._opener.open(req, timeout=self.timeout) as resp:
@@ -105,6 +109,9 @@ class OllamaLLM:
             raise LLMError(f"Ollama returned HTTP {e.code}: {e.read().decode(errors='replace')[:300]}") from None
         except (urllib.error.URLError, TimeoutError, OSError) as e:
             raise LLMError(f"cannot reach Ollama at {self.url}: {e}") from None
+        if data.get("done_reason") == "length":
+            raise LLMError(f"Ollama ({self.model}) hit the length limit before finishing its answer, "
+                           "possibly stuck repeating itself; run again to retry")
         text = re.sub(r"<think>.*?</think>", "", data.get("message", {}).get("content", ""), flags=re.S).strip()
         if not text:
             raise LLMError(f"Ollama ({self.model}) returned an empty answer")
