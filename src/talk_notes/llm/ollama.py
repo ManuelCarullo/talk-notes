@@ -15,11 +15,11 @@ from talk_notes.llm.base import LLMError, common_dir, is_image
 from talk_notes.util import log
 
 DEFAULT_URL = "http://localhost:11434"
-DEFAULT_MODEL = "qwen2.5vl:7b"
+DEFAULT_MODEL = "qwen3-vl:8b-instruct"
 NUM_CTX = 32768
 # Longest answers allowed, in tokens. Small models can get stuck repeating themselves, which
 # otherwise goes on until the context is full. Thinking tokens count towards the limit.
-MAX_ANSWER_TOKENS = 8192
+MAX_ANSWER_TOKENS = 16000
 MAX_DESCRIPTION_TOKENS = 2048
 # Images are sent at most this large (long side, pixels): enough for slide text and for finding
 # a layout, and much faster than full HD on CPU. Answers about geometry are in fractions anyway.

@@ -82,8 +82,19 @@ The report is rewritten automatically when `talk.md`, the slide images, the prom
 `--llm` picks the backend for `--crop auto` and the report; `--llm-model` overrides its default model.
 
 - `claude` (default) runs the Claude Code CLI (`claude -p`) read-only in the output folder. It reads `talk.md` and every slide image itself.
-- `ollama` talks to a local Ollama server (`--ollama-url`, default `http://localhost:11434`; model default `qwen2.5vl:7b`). Images are sent at most 1024 px wide. With more than 8 images (the report), it first describes each slide image on its own, cached in `.llm-cache/` in the output folder, then writes the report from text.
-  - Use a 7B or larger vision model, ideally on a GPU. Tested with `qwen2.5vl:3b` on a 4-core CPU: a 3-minute clip took 36 minutes, the automatic crop outlined almost the whole frame, and the report was a slide-by-slide summary without the report format. If the crop is wrong, pass `--crop` by hand.
+- `ollama` talks to a local Ollama server (`--ollama-url`, default `http://localhost:11434`; model default `qwen3-vl:8b-instruct`). Images are sent at most 1024 px wide. With more than 8 images (the report), it first describes each slide image on its own, cached in `.llm-cache/` in the output folder, then writes the report from text.
+
+> [!WARNING]
+> The `ollama` backend is generally only recommended with a GPU that can run bigger, better models than an 8 GB card can. With small models the automatic crop can be wrong and the report can contain made-up claims, quotes and links. Otherwise use `claude`, and check any local report against `talk.md`.
+
+What small models did in testing:
+
+- `qwen3-vl:8b-instruct` on an RTX 3060 Ti (8 GB), 19-minute talk: the crop was within 64 px (the bottom edge snapped to a banner below the slides) and the report took about 20 minutes. It used headings instead of labelled list items. It got stuck repeating itself in some runs.
+- `qwen3-vl:8b` (thinks by default) on the same card and talk, writing only the report with a 49k context: 33 minutes, with an invented statistic, altered quotes and no timestamp links.
+- `qwen2.5vl:7b` on the same card: the crop failed (it answered in pixels instead of fractions) and the report run got stuck on one slide.
+- `qwen2.5vl:3b` on a 4-core CPU: a 3-minute clip took 36 minutes, the crop outlined almost the whole frame, and the report was a slide-by-slide summary without the report format.
+
+Check `crop/preview.jpg`; if the crop is wrong, pass `--crop` by hand. An answer that hits the length limit fails the run; run it again to retry.
 
 ## Using the output
 
