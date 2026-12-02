@@ -17,6 +17,9 @@ from talk_notes.util import log
 DEFAULT_URL = "http://localhost:11434"
 DEFAULT_MODEL = "qwen3-vl:8b-instruct"
 NUM_CTX = 32768
+# Context for describing one image: its tokens, the prompt and MAX_DESCRIPTION_TOKENS. A smaller
+# context needs less VRAM, so more of the model runs on the GPU (about 2.5x faster on 8 GB).
+DESCRIBE_NUM_CTX = 8192
 # Longest answers allowed, in tokens. Small models can get stuck repeating themselves, which
 # otherwise goes on until the context is full. Thinking tokens count towards the limit.
 MAX_ANSWER_TOKENS = 16000
@@ -90,17 +93,18 @@ class OllamaLLM:
         cached = cache / f"{key}.txt"
         if cached.exists():
             return cached.read_text()
-        text = self._chat(DESCRIBE_PROMPT, [image], MAX_DESCRIPTION_TOKENS)
+        text = self._chat(DESCRIBE_PROMPT, [image], MAX_DESCRIPTION_TOKENS, DESCRIBE_NUM_CTX)
         cache.mkdir(parents=True, exist_ok=True)
         cached.write_text(text)
         return text
 
-    def _chat(self, content: str, images: Sequence[Path], max_tokens: int = MAX_ANSWER_TOKENS) -> str:
+    def _chat(self, content: str, images: Sequence[Path], max_tokens: int = MAX_ANSWER_TOKENS,
+              num_ctx: int = NUM_CTX) -> str:
         message = {"role": "user", "content": content}
         if images:
             message["images"] = [base64.b64encode(_encode(f)).decode() for f in images]
         body = json.dumps({"model": self.model, "messages": [message], "stream": False,
-                           "options": {"num_ctx": NUM_CTX, "num_predict": max_tokens}}).encode()
+                           "options": {"num_ctx": num_ctx, "num_predict": max_tokens}}).encode()
         req = urllib.request.Request(f"{self.url}/api/chat", body, {"Content-Type": "application/json"})
         try:
             with self._opener.open(req, timeout=self.timeout) as resp:

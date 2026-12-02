@@ -94,6 +94,8 @@ What small models did in testing:
 - `qwen2.5vl:7b` on the same card: the crop failed (it answered in pixels instead of fractions) and the report run got stuck on one slide.
 - `qwen2.5vl:3b` on a 4-core CPU: a 3-minute clip took 36 minutes, the crop outlined almost the whole frame, and the report was a slide-by-slide summary without the report format.
 
+Start the server with `OLLAMA_FLASH_ATTENTION=1 OLLAMA_KV_CACHE_TYPE=q8_0 ollama serve`. The smaller KV cache leaves more of the model on the GPU: on the RTX 3060 Ti, slide descriptions got about 25% faster and report writing about 35% faster, with the same output.
+
 Check `crop/preview.jpg`; if the crop is wrong, pass `--crop` by hand. An answer that hits the length limit fails the run; run it again to retry.
 
 ## Using the output

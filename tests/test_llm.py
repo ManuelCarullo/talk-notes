@@ -168,8 +168,9 @@ def test_ollama_describes_many_images_first_and_caches_descriptions(tmp_path, ol
     llm = OllamaLLM("m", ollama_stub.url)
 
     llm.ask("Prompt.", [talk, *images])
-    limits = [r["options"]["num_predict"] for r in ollama_stub.requests]
-    assert limits == [ollama_module.MAX_DESCRIPTION_TOKENS] * len(images) + [ollama_module.MAX_ANSWER_TOKENS]
+    limits = [(r["options"]["num_predict"], r["options"]["num_ctx"]) for r in ollama_stub.requests]
+    assert limits == [(ollama_module.MAX_DESCRIPTION_TOKENS, ollama_module.DESCRIBE_NUM_CTX)] * len(images) + \
+        [(ollama_module.MAX_ANSWER_TOKENS, ollama_module.NUM_CTX)]
     n_images = len(images)
     final = ollama_stub.requests[-1]["messages"][0]
     assert len(ollama_stub.requests) == n_images + 1
