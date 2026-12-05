@@ -1,5 +1,10 @@
 # talk-notes
 
+[![PyPI](https://img.shields.io/pypi/v/talk-notes)](https://pypi.org/project/talk-notes/)
+[![Python](https://img.shields.io/pypi/pyversions/talk-notes)](https://pypi.org/project/talk-notes/)
+[![CI](https://github.com/ManuelCarullo/talk-notes/actions/workflows/ci.yml/badge.svg)](https://github.com/ManuelCarullo/talk-notes/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/pypi/l/talk-notes)](https://github.com/ManuelCarullo/talk-notes/blob/main/LICENSE)
+
 Turns a recorded tech talk into a knowledge-base entry:
 
 - `slides/`: one image per slide, detected from the video.
