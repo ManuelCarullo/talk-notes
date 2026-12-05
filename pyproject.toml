@@ -6,6 +6,21 @@ readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
 requires-python = ">=3.11"
+authors = [{ name = "Manuel Carullo" }]
+keywords = ["talks", "transcript", "slides", "whisper", "llm", "knowledge-base"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Topic :: Multimedia :: Video",
+    "Topic :: Text Processing :: Markup :: Markdown",
+]
 dependencies = [
     "av<16",  # faster-whisper 1.2 passes `metadata_errors`, which newer PyAV removed
     "faster-whisper>=1.1",

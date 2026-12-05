@@ -8,24 +8,24 @@ Turns a recorded tech talk into a knowledge-base entry:
 
 Download, transcription and slide detection run locally (yt-dlp, faster-whisper, ffmpeg). The slide crop and the report use an LLM: the Claude Code CLI (default) or a local Ollama model, so the whole pipeline can run offline.
 
-## Setup
-
-Requires [uv](https://docs.astral.sh/uv/). YouTube downloads also need Node or Deno on `PATH`. ffmpeg is taken from `PATH`, or a bundled build is used.
+## Install
 
 ```sh
-uv sync               # CPU only
-uv sync --extra gpu   # NVIDIA GPU (CUDA 12)
+uv tool install talk-notes            # CPU only
+uv tool install "talk-notes[gpu]"     # NVIDIA GPU (CUDA 12)
 ```
+
+Or run it without installing: `uvx talk-notes ...`. `pip install talk-notes` works too. YouTube downloads also need Node or Deno on `PATH`. ffmpeg is taken from `PATH`, or a bundled build is used.
 
 ## Usage
 
 ```sh
-uv run talk-notes "https://www.youtube.com/watch?v=VIDEO_ID"                         # report via Claude Code
-uv run talk-notes ~/Videos/talk.mp4 --device cuda --llm ollama                       # fully local
-uv run talk-notes "https://www.youtube.com/watch?v=VIDEO_ID" --no-report --crop none  # no LLM
+talk-notes "https://www.youtube.com/watch?v=VIDEO_ID"                         # report via Claude Code
+talk-notes ~/Videos/talk.mp4 --device cuda --llm ollama                       # fully local
+talk-notes "https://www.youtube.com/watch?v=VIDEO_ID" --no-report --crop none  # no LLM
 ```
 
-The source is a local video or any URL yt-dlp supports. Output goes to `out/<title>-<id>/`. Run `uv run talk-notes --help` for all options.
+The source is a local video or any URL yt-dlp supports. Output goes to `out/<title>-<id>/` in the current directory. Run `talk-notes --help` for all options.
 
 Reruns reuse each step (transcript, crop, slides, report) until an option that affects it changes; changing `--slide-threshold`, for example, redoes the slides and the report but not the transcript. `--redo slides,report` or `--redo all` forces steps to run again.
 
@@ -54,7 +54,7 @@ A frame is sampled every `--slide-interval` seconds and perceptually hashed; a n
 
 `report.md` classifies the talk (problem-solving story, argument, tutorial, catalogue, product demo or mixed) and follows that type's outline. Each point is labelled **Problem**, **Cause**, **Evidence**, **Solution**, **Recommendation**, **Opinion** or **Caveat**, and anything the model added is marked *(inferred)*. It ends with the slides' code verbatim, **For coding agents** rules (When / Do / Why) and references.
 
-`--prompt my-prompt.md` replaces the default instructions ([`talk_notes/prompts/report.md`](talk_notes/prompts/report.md)); `{{ISSUES_URL}}` in it expands to this repo's issues page. `--no-report` skips the report.
+`--prompt my-prompt.md` replaces the default instructions ([`talk_notes/prompts/report.md`](https://github.com/ManuelCarullo/talk-notes/blob/main/talk_notes/prompts/report.md)); `{{ISSUES_URL}}` in it expands to this repo's issues page. `--no-report` skips the report.
 
 ### LLM backends
 
@@ -70,6 +70,15 @@ A frame is sampled every `--slide-interval` seconds and perceptually hashed; a n
 
 Copy the talk folder (or `report.md` and `slides/`) into a repo's docs and reference it from `CLAUDE.md` or `AGENTS.md`, e.g. `See docs/talks/<name>/report.md for ...`. For exact quotes, `talk.md` is the source of truth.
 
+## Development
+
+```sh
+git clone https://github.com/ManuelCarullo/talk-notes && cd talk-notes
+uv sync                       # add --extra gpu for CUDA
+uv run talk-notes ...
+uv run pytest && uv run ruff check talk_notes tests
+```
+
 ## License
 
-MIT, see [LICENSE](LICENSE). The license covers talk-notes, not its output: transcripts, slides and reports derive from the talks and remain subject to their copyright and the hosting site's terms. Process only talks you have the right to use, and publish the output only if you are allowed to.
+MIT, see [LICENSE](https://github.com/ManuelCarullo/talk-notes/blob/main/LICENSE). The license covers talk-notes, not its output: transcripts, slides and reports derive from the talks and remain subject to their copyright and the hosting site's terms. Process only talks you have the right to use, and publish the output only if you are allowed to.
