@@ -1,6 +1,6 @@
 [project]
 name = "talk-notes"
-version = "0.1.0"
+version = "0.2.0"
 description = "Turn a recorded tech talk into a transcript aligned with its slides, plus an LLM-written reference report"
 readme = "README.md"
 license = "MIT"

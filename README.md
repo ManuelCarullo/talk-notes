@@ -11,7 +11,7 @@ Turns a recorded tech talk into a knowledge-base entry:
 - `talk.md`: the transcript grouped under each slide, with timestamp links back to the video.
 - `report.md` (optional): a structured reference document written by an LLM from `talk.md` and the slides.
 
-Download, transcription and slide detection run locally (yt-dlp, faster-whisper, ffmpeg). The slide crop and the report use an LLM: the Claude Code CLI (default) or a local Ollama model, so the whole pipeline can run offline.
+Download, transcription and slide detection run locally (yt-dlp, faster-whisper, ffmpeg). The slide crop and the report use an LLM: the Claude Code CLI (default), the Codex CLI or a local Ollama model, so the whole pipeline can run offline.
 
 ## Install
 
@@ -66,6 +66,7 @@ A frame is sampled every `--slide-interval` seconds and perceptually hashed; a n
 `--llm` picks the backend for `--crop auto` and the report; `--llm-model` overrides its model.
 
 - `claude` (default): runs the Claude Code CLI (`claude -p`) read-only in the output folder.
+- `codex`: runs the Codex CLI (`codex exec`) in a read-only sandbox in the output folder, using your Codex login and default model.
 - `ollama`: uses a local Ollama server (`--ollama-url`, default `http://localhost:11434`; model `qwen3-vl:8b-instruct`). Start it with `OLLAMA_FLASH_ATTENTION=1 OLLAMA_KV_CACHE_TYPE=q8_0 ollama serve` to fit more of the model on the GPU.
 
 > [!WARNING]

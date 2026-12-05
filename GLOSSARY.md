@@ -26,6 +26,6 @@ Terms used in talk-notes' code, docs and reviews.
 
 **Label**: the tag that starts each point in a report: Problem, Cause, Evidence, Solution, Recommendation, Opinion or Caveat.
 
-**LLM backend**: a way to ask an LLM a question about text and image files (`--llm`): Claude Code or Ollama.
+**LLM backend**: a way to ask an LLM a question about text and image files (`--llm`): Claude Code, Codex or Ollama.
 
 **Adapter**: the module in `llm/` that implements one LLM backend behind `ask(prompt, files)`. `FakeLLM` is the adapter for tests.

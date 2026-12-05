@@ -70,7 +70,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 
     m = p.add_argument_group("LLM (used by --crop auto and the report)")
     m.add_argument("--llm", choices=sorted(ADAPTERS), default="claude",
-                   help="claude runs the Claude Code CLI; ollama is fully local")
+                   help="claude runs the Claude Code CLI, codex the Codex CLI; ollama is fully local")
     m.add_argument("--llm-model", help="model name for the LLM backend (default: the backend's own default)")
     m.add_argument("--ollama-url", default=DEFAULT_OLLAMA_URL, help="Ollama server used by --llm ollama")
 

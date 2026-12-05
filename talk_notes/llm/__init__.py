@@ -14,11 +14,12 @@ from typing import Protocol
 
 from talk_notes.llm.base import LLMError
 from talk_notes.llm.claude_code import ClaudeCodeLLM
+from talk_notes.llm.codex import CodexLLM
 from talk_notes.llm.fake import FakeLLM
 from talk_notes.llm.ollama import DEFAULT_URL as DEFAULT_OLLAMA_URL
 from talk_notes.llm.ollama import OllamaLLM
 
-__all__ = ["ADAPTERS", "DEFAULT_OLLAMA_URL", "LLM", "ClaudeCodeLLM", "FakeLLM", "LLMError", "OllamaLLM", "make_llm"]
+__all__ = ["ADAPTERS", "DEFAULT_OLLAMA_URL", "LLM", "ClaudeCodeLLM", "CodexLLM", "FakeLLM", "LLMError", "OllamaLLM", "make_llm"]
 
 
 class LLM(Protocol):
@@ -32,6 +33,7 @@ class LLM(Protocol):
 # Backend name (as used by --llm) -> factory taking (model, ollama_url).
 ADAPTERS: dict[str, Callable[[str | None, str], LLM]] = {
     "claude": lambda model, ollama_url: ClaudeCodeLLM(model),
+    "codex": lambda model, ollama_url: CodexLLM(model),
     "ollama": lambda model, ollama_url: OllamaLLM(model, ollama_url),
 }
 

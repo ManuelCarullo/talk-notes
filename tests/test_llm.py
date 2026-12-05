@@ -13,6 +13,7 @@ from PIL import Image
 from talk_notes.llm import (
     ADAPTERS,
     ClaudeCodeLLM,
+    CodexLLM,
     FakeLLM,
     LLMError,
     OllamaLLM,
@@ -24,8 +25,9 @@ from talk_notes.llm import ollama as ollama_module
 
 def test_make_llm_returns_each_registered_backend():
     assert isinstance(make_llm("claude"), ClaudeCodeLLM)
+    assert isinstance(make_llm("codex"), CodexLLM)
     assert isinstance(make_llm("ollama", "some-model"), OllamaLLM)
-    assert set(ADAPTERS) == {"claude", "ollama"}
+    assert set(ADAPTERS) == {"claude", "codex", "ollama"}
 
 
 def test_make_llm_rejects_unknown_backend():
@@ -98,6 +100,70 @@ def test_claude_failures_raise_llm_error(tmp_path, stub_claude, monkeypatch, env
 def test_claude_missing_cli_raises_llm_error():
     with pytest.raises(LLMError, match="not found"):
         ClaudeCodeLLM(executable="claude-does-not-exist").ask("hi")
+
+
+# --- Codex ---------------------------------------------------------------------------------------
+
+@pytest.fixture
+def stub_codex(tmp_path, monkeypatch):
+    """A fake `codex` executable first on PATH. It records argv, cwd and stdin, then writes $STUB_OUT
+    to the file given with -o (unless $STUB_NO_FILE is set)."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    log = tmp_path / "codex-call.json"
+    script = bin_dir / "codex"
+    script.write_text(f"""#!/usr/bin/env python3
+import json, os, sys
+args = sys.argv[1:]
+json.dump({{"argv": args, "cwd": os.getcwd(), "stdin": sys.stdin.read()}}, open({str(log)!r}, "w"))
+if not os.environ.get("STUB_NO_FILE"):
+    open(args[args.index("-o") + 1], "w").write(os.environ.get("STUB_OUT", "answer"))
+sys.stderr.write(os.environ.get("STUB_ERR", ""))
+sys.stdout.write("progress output that is not the answer")
+sys.exit(int(os.environ.get("STUB_RC", "0")))
+""")
+    script.chmod(script.stat().st_mode | stat.S_IEXEC)
+    monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
+    return lambda: json.loads(log.read_text())
+
+
+def test_codex_runs_read_only_in_the_files_common_folder(tmp_path, stub_codex):
+    talk = tmp_path / "talk"
+    (talk / "slides").mkdir(parents=True)
+    files = [talk / "talk.md", talk / "slides" / "slide_001.jpg"]
+    for f in files:
+        f.write_text("x")
+
+    answer = CodexLLM(model="gpt-test").ask("Summarise.", files)
+
+    call = stub_codex()
+    assert answer == "answer"
+    assert Path(call["cwd"]) == talk.resolve()
+    argv = call["argv"]
+    assert argv[0] == "exec" and argv[-1] == "-"
+    assert argv[argv.index("--sandbox") + 1] == "read-only"
+    assert argv[argv.index("-C") + 1] == str(talk.resolve())
+    assert argv[argv.index("--model") + 1] == "gpt-test"
+    assert "--ephemeral" in argv
+    assert call["stdin"].startswith("Summarise.")
+    assert "- talk.md\n- slides/slide_001.jpg" in call["stdin"]
+
+
+@pytest.mark.parametrize(("env", "message"), [
+    ({"STUB_RC": "3", "STUB_ERR": "not logged in"}, "exited with 3: not logged in"),
+    ({"STUB_OUT": "  "}, "empty answer"),
+    ({"STUB_NO_FILE": "1"}, "empty answer"),
+])
+def test_codex_failures_raise_llm_error(tmp_path, stub_codex, monkeypatch, env, message):
+    for key, value in env.items():
+        monkeypatch.setenv(key, value)
+    with pytest.raises(LLMError, match=message):
+        CodexLLM().ask("hi")
+
+
+def test_codex_missing_cli_raises_llm_error():
+    with pytest.raises(LLMError, match="not found"):
+        CodexLLM(executable="codex-does-not-exist").ask("hi")
 
 
 # --- Ollama ---------------------------------------------------------------------------------
