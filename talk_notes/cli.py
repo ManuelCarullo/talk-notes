@@ -10,6 +10,7 @@ from talk_notes.render import render_markdown
 from talk_notes.slides import detect_slides
 from talk_notes.source import SourceError, open_source
 from talk_notes.talk_folder import STEPS, TalkFolder
+from talk_notes.transcribe import TranscribeError
 from talk_notes.transcript import METHODS, get_transcript, transcript_params
 from talk_notes.util import log
 
@@ -93,7 +94,7 @@ def main(argv: list[str] | None = None) -> None:
     args = parse_args(argv)
     try:
         run(args)
-    except SourceError as e:
+    except (SourceError, TranscribeError) as e:
         raise SystemExit(f"Error: {e}") from None
     except LLMError as e:
         raise SystemExit(f"Report failed: {e}") from None

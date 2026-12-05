@@ -1,4 +1,5 @@
 import ctypes
+import functools
 import sys
 from pathlib import Path
 
@@ -9,6 +10,13 @@ DEFAULTS = {
     "cuda": ("large-v3-turbo", "float16"),
     "cpu": ("small", "int8"),
 }
+
+GPU_INSTALL_HINT = ('run talk-notes with the `gpu` extra: `uvx "talk-notes[gpu]"`, `uv tool install "talk-notes[gpu]"`, '
+                    '`pip install "talk-notes[gpu]"`, or `uv sync --extra gpu` in a clone')
+
+
+class TranscribeError(Exception):
+    """Speech recognition can't run as asked, e.g. --device cuda without the CUDA libraries."""
 
 
 def _preload_cuda_libs() -> None:
@@ -32,15 +40,37 @@ def _preload_cuda_libs() -> None:
         pending = failed
 
 
+def _cuda_libs_load() -> bool:
+    """Whether the CUDA libraries faster-whisper needs (cuBLAS, cuDNN) load. Only checked on Linux."""
+    if not sys.platform.startswith("linux"):
+        return True
+    try:
+        for name in ("libcublas.so.12", "libcudnn.so.9"):
+            ctypes.CDLL(name)  # finds a library preloaded from the wheels, or one on the system's library path
+    except OSError:
+        return False
+    return True
+
+
+@functools.cache
 def resolve_device(device: str) -> str:
-    if device != "auto":
-        if device == "cuda":
-            _preload_cuda_libs()
-        return device
+    """"cpu" or "cuda". "auto" picks CUDA when a GPU and its libraries are there; raises TranscribeError if
+    "cuda" can't work."""
+    if device == "cpu":
+        return "cpu"
     _preload_cuda_libs()
+    if device == "cuda":
+        if not _cuda_libs_load():
+            raise TranscribeError(f"--device cuda needs the CUDA libraries, which are not installed; {GPU_INSTALL_HINT}")
+        return "cuda"
     import ctranslate2
 
-    return "cuda" if ctranslate2.get_cuda_device_count() > 0 else "cpu"
+    if ctranslate2.get_cuda_device_count() == 0:
+        return "cpu"
+    if not _cuda_libs_load():
+        log(f"Found an NVIDIA GPU but not the CUDA libraries, so transcribing on CPU. To use the GPU, {GPU_INSTALL_HINT}.")
+        return "cpu"
+    return "cuda"
 
 
 def whisper_settings(device: str, model: str | None, compute_type: str | None) -> tuple[str, str, str]:
