@@ -3,6 +3,7 @@ import hashlib
 from pathlib import Path
 
 from talk_notes import report
+from talk_notes.config import ConfigError, apply_config, config_path
 from talk_notes.crop import auto_crop
 from talk_notes.llm import ADAPTERS, DEFAULT_OLLAMA_URL, LLMError, make_llm
 from talk_notes.render import render_markdown
@@ -33,9 +34,11 @@ def _steps(value: str) -> set[str]:
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    config = config_path()
     p = argparse.ArgumentParser(
         prog="talk-notes",
         description="Turn a talk (YouTube/yt-dlp URL or local video) into slides + aligned transcript + report.",
+        epilog=f"Defaults can be changed in {config} (TOML, option names without dashes as keys).",
         formatter_class=_HelpFormatter,
     )
     p.add_argument("source", help="video URL (anything yt-dlp supports) or local video file")
@@ -79,6 +82,10 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                    help="write report.md with the LLM")
     r.add_argument("--prompt", type=Path, help="Markdown file replacing the report-writing instructions "
                                               "(default: the bundled prompts/report.md)")
+    try:
+        apply_config(p, config)
+    except ConfigError as e:
+        p.error(str(e))
     return p.parse_args(argv)
 
 

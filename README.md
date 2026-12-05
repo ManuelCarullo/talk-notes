@@ -34,6 +34,16 @@ The source is a local video or any URL yt-dlp supports. Output goes to `out/<tit
 
 Reruns reuse each step (transcript, crop, slides, report) until an option that affects it changes; changing `--slide-threshold`, for example, redoes the slides and the report but not the transcript. `--redo slides,report` or `--redo all` forces steps to run again.
 
+### Configuration
+
+To change the defaults, create `~/.config/talk-notes/config.toml` (under `$XDG_CONFIG_HOME` if set; `%APPDATA%\talk-notes\config.toml` on Windows, or the file named by `TALK_NOTES_CONFIG`). Keys are option names without the dashes; flags on the command line still win:
+
+```toml
+out = "~/talks"
+llm = "codex"
+whisper-model = "large-v3-turbo"
+```
+
 ### Transcription
 
 | Option | Default | Notes |

@@ -5,6 +5,13 @@ import pytest
 
 from talk_notes.util import ffmpeg_exe
 
+
+@pytest.fixture(autouse=True)
+def no_user_config(tmp_path, monkeypatch):
+    """Keep the developer's own talk-notes config out of every test."""
+    monkeypatch.setenv("TALK_NOTES_CONFIG", str(tmp_path / "no-config.toml"))
+
+
 # 640x360 dark frame with a light "slide" box at x=120..599, y=20..289 (480x270).
 SLIDE_BOX = {"x": 120, "y": 20, "w": 480, "h": 270}
 # Optional speaker camera overlaid on the slide, bottom right, flickering between colours.
