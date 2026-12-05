@@ -57,7 +57,7 @@ def stub_claude(tmp_path, monkeypatch):
     script = bin_dir / "claude"
     script.write_text(f"""#!/usr/bin/env python3
 import json, os, sys
-json.dump({{"argv": sys.argv[1:], "cwd": os.getcwd()}}, open({str(log)!r}, "w"))
+json.dump({{"argv": sys.argv[1:], "cwd": os.getcwd(), "stdin": sys.stdin.read()}}, open({str(log)!r}, "w"))
 sys.stderr.write(os.environ.get("STUB_ERR", ""))
 sys.stdout.write(os.environ.get("STUB_OUT", "answer"))
 sys.exit(int(os.environ.get("STUB_RC", "0")))
@@ -79,10 +79,9 @@ def test_claude_runs_read_only_in_the_files_common_folder(tmp_path, stub_claude)
     call = stub_claude()
     assert answer == "answer"
     assert Path(call["cwd"]) == talk.resolve()
-    prompt = call["argv"][call["argv"].index("-p") + 1]
-    assert prompt.startswith("Summarise.")
-    assert "- talk.md\n- slides/slide_001.jpg" in prompt
-    assert call["argv"][-4:] == ["--allowedTools", "Read", "--model", "opus"]
+    assert call["argv"] == ["-p", "--allowedTools", "Read", "--model", "opus"]
+    assert call["stdin"].startswith("Summarise.")
+    assert "- talk.md\n- slides/slide_001.jpg" in call["stdin"]
 
 
 @pytest.mark.parametrize(("env", "message"), [
