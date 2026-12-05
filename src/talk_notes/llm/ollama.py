@@ -116,7 +116,7 @@ class OllamaLLM:
         if data.get("done_reason") == "length":
             raise LLMError(f"Ollama ({self.model}) hit the length limit before finishing its answer, "
                            "possibly stuck repeating itself; run again to retry")
-        text = re.sub(r"<think>.*?</think>", "", data.get("message", {}).get("content", ""), flags=re.S).strip()
+        text = re.sub(r"<think>.*?</think>", "", data.get("message", {}).get("content", ""), flags=re.DOTALL).strip()
         if not text:
             raise LLMError(f"Ollama ({self.model}) returned an empty answer")
         return text

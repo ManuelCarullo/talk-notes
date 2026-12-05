@@ -27,7 +27,10 @@ gpu = [
 ]
 
 [dependency-groups]
-dev = ["pytest>=8"]
+dev = [
+    "pytest>=8",
+    "ruff==0.17.6",
+]
 
 [project.scripts]
 talk-notes = "talk_notes.cli:main"

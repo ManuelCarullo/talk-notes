@@ -28,7 +28,7 @@ class ClaudeCodeLLM:
         if self.model:
             cmd += ["--model", self.model]
         try:
-            result = subprocess.run(cmd, cwd=cwd, stdin=subprocess.DEVNULL, capture_output=True, text=True,
+            result = subprocess.run(cmd, cwd=cwd, stdin=subprocess.DEVNULL, capture_output=True, text=True, check=False,
                                     timeout=self.timeout)
         except subprocess.TimeoutExpired:
             raise LLMError(f"Claude Code did not answer within {self.timeout:.0f}s") from None

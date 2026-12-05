@@ -1,12 +1,11 @@
 import json
 
 import pytest
+from conftest import CAMERA_BOX
+from conftest import SLIDE_BOX as BOX
 
 from talk_notes.crop import auto_crop
 from talk_notes.llm import FakeLLM, LLMError
-
-from conftest import CAMERA_BOX
-from conftest import SLIDE_BOX as BOX
 
 
 def _answer(box, camera=None):
@@ -22,7 +21,7 @@ def test_snaps_a_rough_model_box_to_the_slide_edges(video, tmp_path):
     w, h, x, y = map(int, result["crop"].split(":"))
     assert abs(x - BOX["x"]) <= 3 and abs(y - BOX["y"]) <= 3
     assert abs(w - BOX["w"]) <= 6 and abs(h - BOX["h"]) <= 6
-    prompt, files = llm.calls[0]
+    _prompt, files = llm.calls[0]
     assert len(files) == 8 and all(f.suffix == ".jpg" for f in files)
     assert result["layout"] == "slide box with branding around it"
     assert (tmp_path / "preview.jpg").exists()

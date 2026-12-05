@@ -1,10 +1,17 @@
 import json
 from pathlib import Path
+from typing import ClassVar
 
 import pytest
 import yt_dlp
 
-from talk_notes.source import LocalFileSource, SourceError, UrlSource, open_source, parse_json3
+from talk_notes.source import (
+    LocalFileSource,
+    SourceError,
+    UrlSource,
+    open_source,
+    parse_json3,
+)
 
 INFO = {"id": "abc123", "title": "A Talk", "webpage_url": "https://www.youtube.com/watch?v=abc123",
         "extractor_key": "Youtube", "channel": "Conf", "upload_date": "20261001", "duration": 600,
@@ -19,7 +26,7 @@ JSON3 = {"events": [
 class FakeYDL:
     """Stands in for yt_dlp.YoutubeDL: records options, 'downloads' by writing small files."""
 
-    instances: list["FakeYDL"] = []
+    instances: ClassVar[list["FakeYDL"]] = []
 
     def __init__(self, opts, info=INFO, captions=True, fail=False):
         self.opts, self.info, self.captions, self.fail = opts, info, captions, fail

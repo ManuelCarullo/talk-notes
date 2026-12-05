@@ -10,9 +10,15 @@ from pathlib import Path
 import pytest
 from PIL import Image
 
-from talk_notes.llm import ADAPTERS, ClaudeCodeLLM, FakeLLM, LLMError, OllamaLLM, make_llm
+from talk_notes.llm import (
+    ADAPTERS,
+    ClaudeCodeLLM,
+    FakeLLM,
+    LLMError,
+    OllamaLLM,
+    make_llm,
+)
 from talk_notes.llm import ollama as ollama_module
-
 
 # --- registry ---------------------------------------------------------------------------------
 

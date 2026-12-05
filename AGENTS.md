@@ -2,7 +2,7 @@
 
 CLI that turns a talk video into `slides/`, `talk.md` (transcript aligned to slides) and an optional LLM `report.md`. See `README.md` for usage.
 
-- Python 3.12 via uv; run with `uv run talk-notes ...`. Tests: `uv run pytest` (no network or LLM needed). Also verify changes with a real run on a short talk; `--no-slides`, `--transcript captions` or `--no-report` keep it fast.
+- Python 3.12 via uv; run with `uv run talk-notes ...`. Tests: `uv run pytest` (no network or LLM needed). Lint: `uv run ruff check src tests` (ruff's default rules, version pinned in the dev group). Also verify changes with a real run on a short talk; `--no-slides`, `--transcript captions` or `--no-report` keep it fast.
 - Layout: `cli.py` wires the steps together; `talk_folder.py` (`TalkFolder`: output layout and the manifest `talk-notes.json`, which reruns a step only when its parameters change; a new step must put everything that decides its result, including upstream results, into its params); `source.py` (a talk's metadata, media, captions and links: `UrlSource` via yt-dlp or `LocalFileSource`, raising `SourceError`), `transcript.py` (Whisper or captions), `transcribe.py` (faster-whisper, CUDA lib preload), `slides.py` (frame sampling + phash), `crop.py` (`--crop auto`: vision model box snapped to image edges), `render.py` (`talk.md`), `report.py` (writes `report.md`), `llm/` (LLM backends: see below), `prompts/report.md` (default report instructions; change it by regenerating the reports of a few talks of different types and comparing).
 - `av` is pinned below 16 because faster-whisper 1.2 passes an argument newer PyAV removed. Re-check this when bumping faster-whisper.
 - `out/` holds generated talks and is gitignored.

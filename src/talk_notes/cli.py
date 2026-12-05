@@ -6,10 +6,10 @@ from talk_notes import report
 from talk_notes.crop import auto_crop
 from talk_notes.llm import ADAPTERS, DEFAULT_OLLAMA_URL, LLMError, make_llm
 from talk_notes.render import render_markdown
+from talk_notes.slides import detect_slides
 from talk_notes.source import SourceError, open_source
 from talk_notes.talk_folder import STEPS, TalkFolder
 from talk_notes.transcript import METHODS, get_transcript, transcript_params
-from talk_notes.slides import detect_slides
 from talk_notes.util import log
 
 

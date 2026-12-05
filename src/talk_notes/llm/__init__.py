@@ -18,7 +18,7 @@ from talk_notes.llm.fake import FakeLLM
 from talk_notes.llm.ollama import DEFAULT_URL as DEFAULT_OLLAMA_URL
 from talk_notes.llm.ollama import OllamaLLM
 
-__all__ = ["LLM", "LLMError", "ADAPTERS", "make_llm", "ClaudeCodeLLM", "OllamaLLM", "FakeLLM", "DEFAULT_OLLAMA_URL"]
+__all__ = ["ADAPTERS", "DEFAULT_OLLAMA_URL", "LLM", "ClaudeCodeLLM", "FakeLLM", "LLMError", "OllamaLLM", "make_llm"]
 
 
 class LLM(Protocol):

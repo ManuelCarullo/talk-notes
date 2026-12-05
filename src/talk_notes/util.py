@@ -31,7 +31,7 @@ def slugify(text: str, max_len: int = 60) -> str:
 
 def media_duration(path: Path) -> float:
     """Duration of a video or audio file in seconds, read with ffmpeg."""
-    out = subprocess.run([ffmpeg_exe(), "-i", str(path)], stderr=subprocess.PIPE, text=True).stderr
+    out = subprocess.run([ffmpeg_exe(), "-i", str(path)], stderr=subprocess.PIPE, text=True, check=False).stderr
     match = re.search(r"Duration: (\d+):(\d+):([\d.]+)", out)
     if not match:
         raise ValueError(f"cannot read the duration of {path}; is it a video file?")
