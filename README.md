@@ -87,12 +87,7 @@ The report is rewritten automatically when `talk.md`, the slide images, the prom
 > [!WARNING]
 > The `ollama` backend is generally only recommended with a GPU that can run bigger, better models than an 8 GB card can. With small models the automatic crop can be wrong and the report can contain made-up claims, quotes and links. Otherwise use `claude`, and check any local report against `talk.md`.
 
-What small models did in testing:
-
-- `qwen3-vl:8b-instruct` on an RTX 3060 Ti (8 GB), 19-minute talk: the crop was within 64 px (the bottom edge snapped to a banner below the slides) and the report took about 20 minutes. It used headings instead of labelled list items. It got stuck repeating itself in some runs.
-- `qwen3-vl:8b` (thinks by default) on the same card and talk, writing only the report with a 49k context: 33 minutes, with an invented statistic, altered quotes and no timestamp links.
-- `qwen2.5vl:7b` on the same card: the crop failed (it answered in pixels instead of fractions) and the report run got stuck on one slide.
-- `qwen2.5vl:3b` on a 4-core CPU: a 3-minute clip took 36 minutes, the crop outlined almost the whole frame, and the report was a slide-by-slide summary without the report format.
+In testing on an RTX 3060 Ti (8 GB) with a 19-minute talk, `qwen3-vl:8b-instruct` got the crop within 64 px (the bottom edge snapped to a banner below the slides) and wrote the report in about 20 minutes. It used headings instead of labelled list items and got stuck repeating itself in some runs.
 
 Start the server with `OLLAMA_FLASH_ATTENTION=1 OLLAMA_KV_CACHE_TYPE=q8_0 ollama serve`. The smaller KV cache leaves more of the model on the GPU: on the RTX 3060 Ti, slide descriptions got about 25% faster and report writing about 35% faster, with the same output.
 
