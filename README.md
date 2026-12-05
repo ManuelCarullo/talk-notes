@@ -54,7 +54,7 @@ A frame is sampled every `--slide-interval` seconds and perceptually hashed; a n
 
 `report.md` classifies the talk (problem-solving story, argument, tutorial, catalogue, product demo or mixed) and follows that type's outline. Each point is labelled **Problem**, **Cause**, **Evidence**, **Solution**, **Recommendation**, **Opinion** or **Caveat**, and anything the model added is marked *(inferred)*. It ends with the slides' code verbatim, **For coding agents** rules (When / Do / Why) and references.
 
-`--prompt my-prompt.md` replaces the default instructions ([`src/talk_notes/prompts/report.md`](src/talk_notes/prompts/report.md)); `{{ISSUES_URL}}` in it expands to this repo's issues page. `--no-report` skips the report.
+`--prompt my-prompt.md` replaces the default instructions ([`talk_notes/prompts/report.md`](talk_notes/prompts/report.md)); `{{ISSUES_URL}}` in it expands to this repo's issues page. `--no-report` skips the report.
 
 ### LLM backends
 
