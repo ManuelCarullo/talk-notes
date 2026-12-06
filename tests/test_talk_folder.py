@@ -97,3 +97,12 @@ def test_adopted_result_with_matching_legacy_params_is_reused(tmp_path):
     never = Counter(None)
     assert TalkFolder(tmp_path).cached("slides", {"crop": None}, never, legacy_params={"crop": None}) == [{"index": 1}]
     assert never.calls == 0
+
+
+def test_results_round_trip_non_ascii_text(tmp_path):
+    """Text files are UTF-8 on every platform, not the locale's encoding (cp1252 on Windows)."""
+    folder = TalkFolder.for_talk(tmp_path, Meta(title="Grüße → 東京", id="x1"))
+    folder.cached("report", {}, lambda: "Ökonomie – “quoted” → 日本語\n")
+    again = TalkFolder(folder.root)
+    assert again.cached("report", {}, lambda: "recomputed") == "Ökonomie – “quoted” → 日本語\n"
+    assert json.loads((folder.root / "meta.json").read_text(encoding="utf-8"))["title"] == "Grüße → 東京"

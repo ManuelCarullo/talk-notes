@@ -75,16 +75,16 @@ class OllamaLLM:
         parts = [prompt]
         for f in files:
             if not is_image(f):
-                parts.append(f"\n\n--- File {f.relative_to(root)} ---\n{f.read_text()}")
+                parts.append(f"\n\n--- File {f.relative_to(root).as_posix()} ---\n{f.read_text(encoding='utf-8')}")
         if len(images) <= MAX_INLINE_IMAGES:
             if images:
-                names = ", ".join(str(f.relative_to(root)) for f in images)
+                names = ", ".join(f.relative_to(root).as_posix() for f in images)
                 parts.append(f"\n\nAttached images, in order: {names}")
             return self._chat("".join(parts), images)
         cache = root / CACHE_DIR
         for n, image in enumerate(images, 1):
             log(f"  Describing image {n}/{len(images)} with {self.name}")
-            parts.append(f"\n\n--- Image {image.relative_to(root)} (described) ---\n{self._describe(image, cache)}")
+            parts.append(f"\n\n--- Image {image.relative_to(root).as_posix()} (described) ---\n{self._describe(image, cache)}")
         return self._chat("".join(parts), [])
 
     def _describe(self, image: Path, cache: Path) -> str:
@@ -92,10 +92,10 @@ class OllamaLLM:
                              + image.read_bytes()).hexdigest()
         cached = cache / f"{key}.txt"
         if cached.exists():
-            return cached.read_text()
+            return cached.read_text(encoding="utf-8")
         text = self._chat(DESCRIBE_PROMPT, [image], MAX_DESCRIPTION_TOKENS, DESCRIBE_NUM_CTX)
         cache.mkdir(parents=True, exist_ok=True)
-        cached.write_text(text)
+        cached.write_text(text, encoding="utf-8")
         return text
 
     def _chat(self, content: str, images: Sequence[Path], max_tokens: int = MAX_ANSWER_TOKENS,

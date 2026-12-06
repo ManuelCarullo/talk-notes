@@ -3,6 +3,7 @@ import io
 import json
 import os
 import stat
+import sys
 import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
@@ -50,21 +51,31 @@ def test_fake_returns_scripted_answers_and_records_calls(tmp_path):
 
 # --- Claude Code ---------------------------------------------------------------------------------
 
+def install_stub_cli(bin_dir: Path, name: str, body: str) -> None:
+    """Put a Python script that runs as `name` on PATH: a shebang script on POSIX, a .cmd wrapper on Windows."""
+    script = bin_dir / f"{name}.py"
+    script.write_text(f"#!{sys.executable}\n{body}", encoding="utf-8")
+    if os.name == "nt":
+        (bin_dir / f"{name}.cmd").write_text(f'@"{sys.executable}" "{script}" %*\r\n@exit /b %errorlevel%\r\n')
+    else:
+        script.chmod(script.stat().st_mode | stat.S_IEXEC)
+        script.rename(bin_dir / name)
+
+
 @pytest.fixture
 def stub_claude(tmp_path, monkeypatch):
     """A fake `claude` executable first on PATH. It records argv and cwd, then prints $STUB_OUT."""
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     log = tmp_path / "claude-call.json"
-    script = bin_dir / "claude"
-    script.write_text(f"""#!/usr/bin/env python3
+    install_stub_cli(bin_dir, "claude", f"""
 import json, os, sys
-json.dump({{"argv": sys.argv[1:], "cwd": os.getcwd(), "stdin": sys.stdin.read()}}, open({str(log)!r}, "w"))
+stdin = sys.stdin.buffer.read().decode("utf-8")
+json.dump({{"argv": sys.argv[1:], "cwd": os.getcwd(), "stdin": stdin}}, open({str(log)!r}, "w"))
 sys.stderr.write(os.environ.get("STUB_ERR", ""))
-sys.stdout.write(os.environ.get("STUB_OUT", "answer"))
+sys.stdout.buffer.write(os.environ.get("STUB_OUT", "answer").encode("utf-8"))
 sys.exit(int(os.environ.get("STUB_RC", "0")))
 """)
-    script.chmod(script.stat().st_mode | stat.S_IEXEC)
     monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
     return lambda: json.loads(log.read_text())
 
@@ -84,6 +95,12 @@ def test_claude_runs_read_only_in_the_files_common_folder(tmp_path, stub_claude)
     assert call["argv"] == ["-p", "--allowedTools", "Read", "--model", "opus"]
     assert call["stdin"].startswith("Summarise.")
     assert "- talk.md\n- slides/slide_001.jpg" in call["stdin"]
+
+
+def test_claude_passes_non_ascii_text_as_utf8(stub_claude, monkeypatch):
+    monkeypatch.setenv("STUB_OUT", "Grüße → 日本語")
+    assert ClaudeCodeLLM().ask("Zusammenfassung: “Ökonomie” – 東京") == "Grüße → 日本語"
+    assert stub_claude()["stdin"] == "Zusammenfassung: “Ökonomie” – 東京"
 
 
 @pytest.mark.parametrize(("env", "message"), [
@@ -111,18 +128,17 @@ def stub_codex(tmp_path, monkeypatch):
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     log = tmp_path / "codex-call.json"
-    script = bin_dir / "codex"
-    script.write_text(f"""#!/usr/bin/env python3
+    install_stub_cli(bin_dir, "codex", f"""
 import json, os, sys
 args = sys.argv[1:]
-json.dump({{"argv": args, "cwd": os.getcwd(), "stdin": sys.stdin.read()}}, open({str(log)!r}, "w"))
+stdin = sys.stdin.buffer.read().decode("utf-8")
+json.dump({{"argv": args, "cwd": os.getcwd(), "stdin": stdin}}, open({str(log)!r}, "w"))
 if not os.environ.get("STUB_NO_FILE"):
-    open(args[args.index("-o") + 1], "w").write(os.environ.get("STUB_OUT", "answer"))
+    open(args[args.index("-o") + 1], "w", encoding="utf-8").write(os.environ.get("STUB_OUT", "answer"))
 sys.stderr.write(os.environ.get("STUB_ERR", ""))
 sys.stdout.write("progress output that is not the answer")
 sys.exit(int(os.environ.get("STUB_RC", "0")))
 """)
-    script.chmod(script.stat().st_mode | stat.S_IEXEC)
     monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
     return lambda: json.loads(log.read_text())
 
@@ -147,6 +163,12 @@ def test_codex_runs_read_only_in_the_files_common_folder(tmp_path, stub_codex):
     assert "--ephemeral" in argv
     assert call["stdin"].startswith("Summarise.")
     assert "- talk.md\n- slides/slide_001.jpg" in call["stdin"]
+
+
+def test_codex_passes_non_ascii_text_as_utf8(stub_codex, monkeypatch):
+    monkeypatch.setenv("STUB_OUT", "Grüße → 日本語")
+    assert CodexLLM().ask("Zusammenfassung: “Ökonomie” – 東京") == "Grüße → 日本語"
+    assert stub_codex()["stdin"] == "Zusammenfassung: “Ökonomie” – 東京"
 
 
 @pytest.mark.parametrize(("env", "message"), [

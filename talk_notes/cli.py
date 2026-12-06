@@ -138,7 +138,7 @@ def run(args: argparse.Namespace) -> None:
         legacy = {**params, "mask": None} if folder.was_adopted("crop") else {**params, "crop": None, "mask": None}
         slides = folder.cached("slides", params, find_slides, legacy_params=legacy)
 
-    folder.talk_md.write_text(render_markdown(source.meta, slides, segments, source.link))
+    folder.talk_md.write_text(render_markdown(source.meta, slides, segments, source.link), encoding="utf-8")
     folder.finish(args.keep_media)
 
     if args.report:
