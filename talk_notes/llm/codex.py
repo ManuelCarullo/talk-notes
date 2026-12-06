@@ -4,7 +4,7 @@ import tempfile
 from collections.abc import Sequence
 from pathlib import Path
 
-from talk_notes.llm.base import LLMError, common_dir
+from talk_notes.llm.base import LLMError, common_dir, run_cli
 
 
 class CodexLLM:
@@ -34,13 +34,12 @@ class CodexLLM:
                 cmd += ["--model", self.model]
             cmd.append("-")
             try:
-                result = subprocess.run(cmd, cwd=cwd, input=prompt, capture_output=True, encoding="utf-8", check=False,
-                                        timeout=self.timeout)
+                returncode, stdout, stderr = run_cli(cmd, cwd, prompt, self.timeout)
             except subprocess.TimeoutExpired:
                 raise LLMError(f"Codex did not answer within {self.timeout:.0f}s") from None
-            if result.returncode != 0:
-                detail = (result.stderr or result.stdout).strip()[-500:]
-                raise LLMError(f"Codex exited with {result.returncode}: {detail}")
+            if returncode != 0:
+                detail = (stderr or stdout).strip()[-500:]
+                raise LLMError(f"Codex exited with {returncode}: {detail}")
             answer = answer_file.read_text(encoding="utf-8").strip() if answer_file.exists() else ""
         if not answer:
             raise LLMError("Codex returned an empty answer")
