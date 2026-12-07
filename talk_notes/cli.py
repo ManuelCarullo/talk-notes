@@ -1,5 +1,6 @@
 import argparse
 import hashlib
+import sys
 from pathlib import Path
 
 from talk_notes import report
@@ -74,7 +75,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 
     m = p.add_argument_group("LLM (used by --crop auto and the report)")
     m.add_argument("--llm", choices=sorted(ADAPTERS), default="claude",
-                   help="claude runs the Claude Code CLI, codex the Codex CLI; ollama is fully local")
+                   help="claude runs the Claude Code CLI, codex the Codex CLI, anthropic the Claude API (ANTHROPIC_API_KEY); ollama is fully local")
     m.add_argument("--llm-model", help="model name for the LLM backend (default: the backend's own default)")
     m.add_argument("--ollama-url", default=DEFAULT_OLLAMA_URL, help="Ollama server used by --llm ollama")
 
@@ -91,6 +92,15 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 
 
 def main(argv: list[str] | None = None) -> None:
+    argv = sys.argv[1:] if argv is None else argv
+    if argv[:1] == ["serve"] and not Path("serve").exists():
+        try:
+            from talk_notes.web.app import serve
+        except ImportError as e:
+            raise SystemExit(f"talk-notes serve needs the web extra ({e.name} is missing): "
+                             "install talk-notes[web,anthropic]") from None
+        serve(argv[1:])
+        return
     args = parse_args(argv)
     try:
         run(args)
