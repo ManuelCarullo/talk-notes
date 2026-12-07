@@ -7,6 +7,7 @@ from starlette.testclient import TestClient
 
 from talk_notes.web.app import Settings, create_app
 from talk_notes.web.jobs import talk_notes_command
+from talk_notes.web.models import Catalog
 
 # Stands in for `talk-notes`: writes a talk folder like the real one, or fails like it.
 FAKE_TALK_NOTES = r"""
@@ -187,7 +188,7 @@ def test_model_dropdowns_offer_the_configured_models_by_provider(web_models):
     page = web_models.get("/").text
     assert page.count('<select name="llm">') == 1 and page.count('<select name="crop_llm">') == 1
     assert '<optgroup label="Claude API">' in page and '<optgroup label="OpenRouter">' in page
-    assert '<option value="anthropic:claude-sonnet-5-5" selected>claude-sonnet-5-5</option>' in page
+    assert '<option value="anthropic:claude-sonnet-5-5" selected>claude-sonnet-5-5 · $2.00 / $10.00</option>' in page
     assert '<option value="openai:meta/llama:free">meta/llama:free</option>' in page
 
 
@@ -209,3 +210,46 @@ def test_unoffered_model_is_refused(web_models):
 
 def test_single_model_shows_no_dropdown(web):
     assert "<select" not in web.get("/").text
+
+
+OPENROUTER = {"anthropic/claude-sonnet-5-5": ((2.0, 10.0), True), "google/gemini-3.5-flash-lite": ((0.3, 2.5), True),
+              "openai/gpt-6-luna": ((0.1, 0.5), False), "some/other-model": ((1.0, 1.0), True)}
+
+
+@pytest.fixture
+def keys(monkeypatch):
+    for name in ("ANTHROPIC_API_KEY", "OPENAI_API_KEY", "OPENAI_BASE_URL"):
+        monkeypatch.delenv(name, raising=False)
+    return monkeypatch
+
+
+def test_no_keys_no_suggestions(keys):
+    assert Catalog(openrouter=lambda: OPENROUTER).suggestions() == []
+
+
+def test_openrouter_suggestions_are_those_it_lists_as_reading_images_with_live_prices(keys):
+    keys.setenv("OPENAI_API_KEY", "k")
+    keys.setenv("OPENAI_BASE_URL", "https://openrouter.ai/api/v1")
+    catalog = Catalog(openrouter=lambda: OPENROUTER)
+    assert catalog.suggestions() == ["openai:anthropic/claude-sonnet-5-5", "openai:google/gemini-3.5-flash-lite"]
+    assert catalog.label("openai:google/gemini-3.5-flash-lite") == "google/gemini-3.5-flash-lite · $0.30 / $2.50"
+    assert catalog.label("openai:some/other-model") == "some/other-model · $1.00 / $1.00"
+    assert catalog.label("openai:unknown/model") == "unknown/model"
+
+
+def test_openrouter_unreachable_gives_no_openrouter_suggestions(keys):
+    keys.setenv("OPENAI_API_KEY", "k")
+    keys.setenv("OPENAI_BASE_URL", "https://openrouter.ai/api/v1")
+    assert Catalog(openrouter=lambda: None).suggestions() == []
+
+
+def test_claude_api_and_openai_suggestions_use_written_down_prices(keys):
+    keys.setenv("ANTHROPIC_API_KEY", "k")
+    keys.setenv("OPENAI_API_KEY", "k")
+    fetched = []
+    catalog = Catalog(openrouter=lambda: fetched.append(1))
+    assert fetched == []  # OpenRouter's list is only read when the openai backend points at it
+    suggestions = catalog.suggestions()
+    assert suggestions[0] == "anthropic:claude-sonnet-5-5" and "openai:gpt-6-luna" in suggestions
+    assert catalog.label("openai:gpt-6-luna") == "gpt-6-luna · $0.10 / $0.50"
+    assert catalog.label("anthropic:claude-haiku-5-5") == "claude-haiku-5-5 · $0.10 / $0.50"

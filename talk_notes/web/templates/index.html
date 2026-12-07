@@ -36,6 +36,8 @@
     {% endmacro %}
     {% if reports and settings_choices | length > 1 %}
     <label>Report model {{ model_select("llm") }}</label>
+    <p class="hint">Prices in US$ per million input / output tokens. A talk takes roughly 60,000 input
+      (mostly slides) and 20,000 output tokens, so $2 / $10 comes to about $0.30.</p>
     {% endif %}
     <details>
       <summary>More options</summary>

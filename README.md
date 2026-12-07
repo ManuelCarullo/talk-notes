@@ -107,7 +107,8 @@ ANTHROPIC_API_KEY=... talk-notes serve --data ~/talk-notes-data   # http://127.0
 
 - `--data` (or `TALK_NOTES_DATA`) holds the talks, logs, pending uploads and a SQLite database.
 - `--llm` (or `TALK_NOTES_WEB_LLM`, default `anthropic`) is the backend for the crop and reports; `none` turns both off and hides the report option.
-- `--models` (or `TALK_NOTES_WEB_MODELS`) offers several models in dropdowns, one for the report and one for the crop, grouped by provider. List them comma-separated as `backend:model`; the first is the default and replaces `--llm`. `openai` models go to `OPENAI_BASE_URL` with `OPENAI_API_KEY`, for example OpenRouter:
+- The form offers the models in dropdowns, one for the report and one for the crop, grouped by provider with their price per million input and output tokens. By default these are suggested models for the API keys set: Claude API models with `ANTHROPIC_API_KEY`, and OpenAI or OpenRouter models with `OPENAI_API_KEY` (OpenRouter when `OPENAI_BASE_URL` points at it). OpenRouter's prices come from its model list when the app starts, and suggestions it doesn't list as reading images are left out. Other prices are list prices in `talk_notes/web/models.py`.
+- `--models` (or `TALK_NOTES_WEB_MODELS`) replaces the suggestions with your own list, comma-separated as `backend:model`. The first one is the default and replaces `--llm`. `openai` models go to `OPENAI_BASE_URL` with `OPENAI_API_KEY`, for example OpenRouter:
 
   ```sh
   TALK_NOTES_WEB_MODELS=anthropic:claude-sonnet-5-5,anthropic:claude-haiku-5-5,openai:google/gemini-3.5-flash-lite \

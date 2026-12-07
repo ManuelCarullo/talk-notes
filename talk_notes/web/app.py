@@ -30,6 +30,7 @@ from talk_notes.web.jobs import (
     split_model,
     talk_notes_command,
 )
+from talk_notes.web.models import Catalog
 
 HERE = files("talk_notes.web")
 CHUNK = 1024 * 1024
@@ -45,44 +46,12 @@ class Settings:
     max_upload_mb: int = 4096
     # Model choices offered for the report and the auto crop; empty offers only `llm`.
     models: list[str] = field(default_factory=list)
+    catalog: Catalog = field(default_factory=lambda: Catalog(openrouter=lambda: None))
 
     def choices(self) -> list[str]:
         if self.llm is None:
             return []
         return self.models or [self.llm]
-
-
-PROVIDERS = {"anthropic": "Claude API", "claude": "Claude Code", "codex": "Codex", "ollama": "Ollama"}
-
-
-def provider_label(backend: str) -> str:
-    """A backend's name for people: for `openai`, the API it is pointed at."""
-    if backend != "openai":
-        return PROVIDERS.get(backend, backend)
-    host = urlsplit(os.environ.get("OPENAI_BASE_URL") or "https://api.openai.com/v1").hostname or ""
-    if host.endswith("openrouter.ai"):
-        return "OpenRouter"
-    if host.endswith("api.openai.com"):
-        return "OpenAI"
-    if host.endswith("googleapis.com"):
-        return "Gemini"
-    return host or "OpenAI-compatible API"
-
-
-def model_groups(choices: list[str]) -> list[tuple[str, list[tuple[str, str]]]]:
-    """The choices as (provider, [(choice, model label)]) in their configured order, for <optgroup>s."""
-    groups: dict[str, list[tuple[str, str]]] = {}
-    for choice in choices:
-        backend, model = split_model(choice)
-        groups.setdefault(provider_label(backend), []).append((choice, model or "default model"))
-    return list(groups.items())
-
-
-def model_label(choice: str | None) -> str | None:
-    if not choice:
-        return None
-    backend, model = split_model(choice)
-    return f"{model or 'default model'} ({provider_label(backend)})"
 
 
 def _markdown() -> MarkdownIt:
@@ -131,9 +100,10 @@ def create_app(settings: Settings, command=None, start_worker: bool = True) -> F
 
     def page(request: Request, name: str, **context) -> HTMLResponse:
         return templates.TemplateResponse(request, name, {"reports": settings.llm is not None,
-                                                          "model_groups": model_groups(settings.choices()),
+                                                          "model_groups": settings.catalog.groups(settings.choices()),
                                                           "settings_choices": settings.choices(),
-                                                          "default_model": settings.llm, "model_label": model_label,
+                                                          "default_model": settings.llm,
+                                                          "model_label": settings.catalog.describe,
                                                           **context})
 
     @app.get("/", response_class=HTMLResponse)
@@ -242,7 +212,6 @@ def create_app(settings: Settings, command=None, start_worker: bool = True) -> F
 
 def serve(argv: list[str] | None = None) -> None:
     import argparse
-    import os
 
     import uvicorn
 
@@ -257,14 +226,20 @@ def serve(argv: list[str] | None = None) -> None:
     p.add_argument("--models", default=os.environ.get("TALK_NOTES_WEB_MODELS", ""),
                    help="comma-separated model choices offered for the report and crop, each `backend:model`, "
                         "e.g. anthropic:claude-sonnet-5-5,openai:google/gemini-3.5-flash-lite; the first is "
-                        "the default (env TALK_NOTES_WEB_MODELS; default: only --llm with its default model)")
+                        "the default (env TALK_NOTES_WEB_MODELS; default: suggested models for the API keys set, "
+                        "else only --llm with its default model)")
     p.add_argument("--max-upload-mb", type=int, default=int(os.environ.get("TALK_NOTES_MAX_UPLOAD_MB", "4096")))
     args = p.parse_args(argv)
     from talk_notes.llm import ADAPTERS
 
     if args.llm != "none" and args.llm not in ADAPTERS:
         p.error(f"--llm must be one of {', '.join(sorted(ADAPTERS))} or none")
+    catalog = Catalog()
     models = [m.strip() for m in args.models.split(",") if m.strip()] if args.llm != "none" else []
+    if not models and args.llm != "none":
+        models = catalog.suggestions()
+        if not any(split_model(m)[0] == args.llm for m in models):
+            models = [args.llm, *models]
     for choice in models:
         backend, model = split_model(choice)
         if backend not in ADAPTERS:
@@ -272,7 +247,7 @@ def serve(argv: list[str] | None = None) -> None:
         if backend == "openai" and not model:
             p.error(f"--models: {choice!r} needs a model, e.g. openai:gpt-6-luna")
     llm = None if args.llm == "none" else (models[0] if models else args.llm)
-    settings = Settings(args.data, llm, args.max_upload_mb, models)
+    settings = Settings(args.data, llm, args.max_upload_mb, models, catalog)
     uvicorn.run(create_app(settings), host=args.host, port=args.port, proxy_headers=True)
 
 
