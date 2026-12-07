@@ -19,10 +19,12 @@ from talk_notes.llm import (
     FakeLLM,
     LLMError,
     OllamaLLM,
+    OpenAICompatLLM,
     make_llm,
 )
 from talk_notes.llm import anthropic_api as anthropic_module
 from talk_notes.llm import ollama as ollama_module
+from talk_notes.llm import openai_compat as openai_module
 
 # --- registry ---------------------------------------------------------------------------------
 
@@ -31,7 +33,8 @@ def test_make_llm_returns_each_registered_backend():
     assert isinstance(make_llm("codex"), CodexLLM)
     assert isinstance(make_llm("ollama", "some-model"), OllamaLLM)
     assert isinstance(make_llm("anthropic"), AnthropicLLM)
-    assert set(ADAPTERS) == {"anthropic", "claude", "codex", "ollama"}
+    assert isinstance(make_llm("openai", "some-model"), OpenAICompatLLM)
+    assert set(ADAPTERS) == {"anthropic", "claude", "codex", "ollama", "openai"}
 
 
 def test_make_llm_rejects_unknown_backend():
@@ -414,3 +417,118 @@ def test_anthropic_too_many_images_raises_before_sending(tmp_path, anthropic_stu
     with pytest.raises(LLMError, match="at most 100"):
         AnthropicLLM(base_url=anthropic_stub.url).ask("Prompt.", images)
     assert anthropic_stub.requests == []
+
+
+# --- OpenAI-compatible API --------------------------------------------------------------------
+
+class _OpenAIStub:
+    """A local HTTP server answering /v1/chat/completions; records requests."""
+
+    def __init__(self):
+        self.requests: list[dict] = []
+        self.answer, self.finish_reason, self.status, self.usage = "the answer", "stop", 200, None
+        stub = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_POST(self):
+                body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                stub.requests.append({"path": self.path, "headers": {k.lower(): v for k, v in self.headers.items()},
+                                      "body": body})
+                if stub.status != 200:
+                    data = {"error": {"message": "Incorrect API key provided", "type": "invalid_request_error"}}
+                else:
+                    data = {"model": body["model"], "choices": [{"index": 0, "finish_reason": stub.finish_reason,
+                            "message": {"role": "assistant", "content": stub.answer}}]}
+                    if stub.usage:
+                        data["usage"] = stub.usage
+                raw = json.dumps(data).encode()
+                self.send_response(stub.status)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(raw)))
+                self.end_headers()
+                self.wfile.write(raw)
+
+            def log_message(self, *args):
+                pass
+
+        self.server = HTTPServer(("127.0.0.1", 0), Handler)
+        self.url = f"http://127.0.0.1:{self.server.server_port}/v1"
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+
+@pytest.fixture
+def openai_stub(monkeypatch):
+    monkeypatch.setenv("OPENAI_API_KEY", "test-key")
+    monkeypatch.delenv("OPENAI_BASE_URL", raising=False)
+    stub = _OpenAIStub()
+    yield stub
+    stub.server.shutdown()
+
+
+def test_openai_sends_files_and_downscaled_images_inline(tmp_path, openai_stub):
+    talk = tmp_path / "talk.md"
+    talk.write_text("# Talk", encoding="utf-8")
+    images = _images(tmp_path / "slides", 2, size=(3000, 1500))
+    openai_stub.answer = "<think>hmm</think> the answer"
+
+    answer = OpenAICompatLLM("m", openai_stub.url).ask("Prompt.", [talk, *images])
+
+    assert answer == "the answer"
+    (request,) = openai_stub.requests
+    assert request["path"] == "/v1/chat/completions"
+    assert request["headers"]["authorization"] == "Bearer test-key"
+    body = request["body"]
+    assert body["model"] == "m"
+    content = body["messages"][0]["content"]
+    assert content[0] == {"type": "text", "text": "--- File talk.md ---\n# Talk"}
+    assert content[1] == {"type": "text", "text": "Image slides/slide_000.jpg:"}
+    url = content[2]["image_url"]["url"]
+    assert url.startswith("data:image/jpeg;base64,")
+    image = Image.open(io.BytesIO(base64.b64decode(url.split(",", 1)[1])))
+    assert max(image.size) == openai_module.MAX_IMAGE_SIDE
+    assert content[-1] == {"type": "text", "text": "Prompt."}
+
+
+def test_openai_takes_the_url_from_the_environment_and_sends_no_key_without_one(openai_stub, monkeypatch):
+    monkeypatch.setenv("OPENAI_BASE_URL", openai_stub.url + "/")
+    monkeypatch.delenv("OPENAI_API_KEY")
+    llm = OpenAICompatLLM("m")
+    assert llm.ask("Prompt.") == "the answer"
+    assert "authorization" not in openai_stub.requests[0]["headers"]
+    assert llm.name == "OpenAI-compatible API (m at 127.0.0.1)"
+
+
+def test_openai_defaults_to_openais_api(monkeypatch):
+    monkeypatch.delenv("OPENAI_BASE_URL", raising=False)
+    assert OpenAICompatLLM("m").url == openai_module.DEFAULT_URL
+
+
+def test_openai_needs_a_model():
+    with pytest.raises(LLMError, match="--llm-model"):
+        OpenAICompatLLM()
+
+
+def test_openai_logs_tokens_and_reported_cost(openai_stub, capsys):
+    openai_stub.usage = {"prompt_tokens": 1200, "completion_tokens": 30, "cost": 0.0123}
+    OpenAICompatLLM("m", openai_stub.url).ask("Prompt.")
+    out = capsys.readouterr()
+    assert "127.0.0.1: m, 1,200 input and 30 output tokens, $0.01" in out.out + out.err
+
+
+@pytest.mark.parametrize("finish_reason, answer, message", [
+    ("length", "partial", "output limit"), ("content_filter", "", "declined"), ("stop", "  ", "empty answer")])
+def test_openai_unfinished_answer_raises_llm_error(openai_stub, finish_reason, answer, message):
+    openai_stub.finish_reason, openai_stub.answer = finish_reason, answer
+    with pytest.raises(LLMError, match=message):
+        OpenAICompatLLM("m", openai_stub.url).ask("Prompt.")
+
+
+def test_openai_rejected_key_raises_llm_error_with_the_servers_message(openai_stub):
+    openai_stub.status = 401
+    with pytest.raises(LLMError, match="OPENAI_API_KEY.*Incorrect API key provided"):
+        OpenAICompatLLM("m", openai_stub.url).ask("Prompt.")
+
+
+def test_openai_unreachable_raises_llm_error():
+    with pytest.raises(LLMError, match="cannot reach"):
+        OpenAICompatLLM("m", "http://127.0.0.1:9/v1", timeout=5).ask("hi")

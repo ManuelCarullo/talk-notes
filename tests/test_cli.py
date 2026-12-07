@@ -15,7 +15,7 @@ def fake_backends(monkeypatch):
     llm = FakeLLM(lambda prompt, files: json.dumps({"box": [0.18, 0.04, 0.95, 0.82],
                                                     "camera": [0.76, 0.54, 0.92, 0.78], "layout": "box"})
                   if "frames sampled" in prompt else "# Report\n\n**Talk type:** test")
-    monkeypatch.setitem(ADAPTERS, "claude", lambda model, url: llm)
+    monkeypatch.setitem(ADAPTERS, "claude", lambda *args: llm)
     monkeypatch.setattr(transcribe, "resolve_device", lambda device: "cpu")
     monkeypatch.setattr(transcribe, "whisper_transcript", lambda audio, *a: SEGMENTS)
     return llm
@@ -112,7 +112,7 @@ def test_failed_auto_crop_is_retried_next_run(two_slide_video, tmp_path, monkeyp
             raise answer
         return answer
 
-    monkeypatch.setitem(ADAPTERS, "claude", lambda model, url: FakeLLM(ask))
+    monkeypatch.setitem(ADAPTERS, "claude", lambda *args: FakeLLM(ask))
     monkeypatch.setattr(transcribe, "resolve_device", lambda device: "cpu")
     monkeypatch.setattr(transcribe, "whisper_transcript", lambda *a: SEGMENTS)
     _run(two_slide_video, tmp_path, "--no-report")

@@ -75,9 +75,12 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 
     m = p.add_argument_group("LLM (used by --crop auto and the report)")
     m.add_argument("--llm", choices=sorted(ADAPTERS), default="claude",
-                   help="claude runs the Claude Code CLI, codex the Codex CLI, anthropic the Claude API (ANTHROPIC_API_KEY); ollama is fully local")
+                   help="claude runs the Claude Code CLI, codex the Codex CLI, anthropic the Claude API (ANTHROPIC_API_KEY), "
+                        "openai any OpenAI-compatible API (OPENAI_API_KEY, --openai-url); ollama is fully local")
     m.add_argument("--llm-model", help="model name for the LLM backend (default: the backend's own default)")
     m.add_argument("--ollama-url", default=DEFAULT_OLLAMA_URL, help="Ollama server used by --llm ollama")
+    m.add_argument("--openai-url", help="base URL of the API used by --llm openai, e.g. https://openrouter.ai/api/v1 "
+                                        "(default: OPENAI_BASE_URL, else https://api.openai.com/v1)")
 
     r = p.add_argument_group("report")
     r.add_argument("--report", action=argparse.BooleanOptionalAction, default=True,
@@ -88,7 +91,10 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         apply_config(p, config)
     except ConfigError as e:
         p.error(str(e))
-    return p.parse_args(argv)
+    args = p.parse_args(argv)
+    if args.llm == "openai" and not args.llm_model:
+        p.error("--llm openai needs --llm-model (providers name their models differently)")
+    return args
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -115,7 +121,7 @@ def _sha256(data: bytes) -> str:
 
 
 def run(args: argparse.Namespace) -> None:
-    llm = make_llm(args.llm, args.llm_model, args.ollama_url)
+    llm = make_llm(args.llm, args.llm_model, args.ollama_url, args.openai_url)
     source = open_source(args.source)
     folder = TalkFolder.for_talk(args.out, source.meta, args.name, args.redo)
     log(f"Output: {folder.root}")
