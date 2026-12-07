@@ -78,6 +78,10 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                    help="claude runs the Claude Code CLI, codex the Codex CLI, anthropic the Claude API (ANTHROPIC_API_KEY), "
                         "openai any OpenAI-compatible API (OPENAI_API_KEY, --openai-url); ollama is fully local")
     m.add_argument("--llm-model", help="model name for the LLM backend (default: the backend's own default)")
+    m.add_argument("--crop-llm", choices=sorted(ADAPTERS),
+                   help="a different backend for --crop auto only, e.g. a cheaper vision model (default: --llm)")
+    m.add_argument("--crop-llm-model", help="model for --crop auto (default: --llm-model if --crop-llm is the "
+                                            "same backend as --llm, else that backend's own default)")
     m.add_argument("--ollama-url", default=DEFAULT_OLLAMA_URL, help="Ollama server used by --llm ollama")
     m.add_argument("--openai-url", help="base URL of the API used by --llm openai, e.g. https://openrouter.ai/api/v1 "
                                         "(default: OPENAI_BASE_URL, else https://api.openai.com/v1)")
@@ -94,7 +98,18 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     args = p.parse_args(argv)
     if args.llm == "openai" and not args.llm_model:
         p.error("--llm openai needs --llm-model (providers name their models differently)")
+    if args.crop_llm == "openai" and not crop_llm_settings(args)[1]:
+        p.error("--crop-llm openai needs --crop-llm-model (providers name their models differently)")
     return args
+
+
+def crop_llm_settings(args: argparse.Namespace) -> tuple[str, str | None]:
+    """The backend and model for --crop auto: --crop-llm and --crop-llm-model, falling back to the
+    report's --llm, and to its --llm-model only when the backend is the same."""
+    backend = args.crop_llm or args.llm
+    if args.crop_llm_model:
+        return backend, args.crop_llm_model
+    return backend, args.llm_model if backend == args.llm else None
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -122,6 +137,9 @@ def _sha256(data: bytes) -> str:
 
 def run(args: argparse.Namespace) -> None:
     llm = make_llm(args.llm, args.llm_model, args.ollama_url, args.openai_url)
+    crop_backend, crop_model = crop_llm_settings(args)
+    crop_llm = llm if (crop_backend, crop_model) == (args.llm, args.llm_model) else \
+        make_llm(crop_backend, crop_model, args.ollama_url, args.openai_url)
     source = open_source(args.source)
     folder = TalkFolder.for_talk(args.out, source.meta, args.name, args.redo)
     log(f"Output: {folder.root}")
@@ -133,9 +151,9 @@ def run(args: argparse.Namespace) -> None:
     slides = []
     if not args.no_slides:
         if args.crop == "auto":
-            result = folder.cached("crop", {"crop": "auto", "llm": llm.name},
+            result = folder.cached("crop", {"crop": "auto", "llm": crop_llm.name},
                                    lambda: auto_crop(source.video(folder.media_dir, args.max_height),
-                                                     folder.crop_dir, llm))
+                                                     folder.crop_dir, crop_llm))
             crop = result["crop"] if result else None
             mask = result.get("mask") if result else None
         else:

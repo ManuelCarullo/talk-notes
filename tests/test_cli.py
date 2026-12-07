@@ -43,6 +43,21 @@ def test_local_video_end_to_end(two_slide_video, tmp_path, fake_backends):
     assert len(prompts) == 2 and "frames sampled" in prompts[0]
 
 
+
+def test_crop_and_report_can_use_different_backends(two_slide_video, tmp_path, fake_backends, monkeypatch):
+    made = []
+    monkeypatch.setitem(ADAPTERS, "codex", lambda model, *rest: made.append(model) or fake_backends)
+    report_only = FakeLLM(lambda prompt, files: "# Report from claude")
+    monkeypatch.setitem(ADAPTERS, "claude", lambda *args: report_only)
+
+    cli.main([str(two_slide_video), "-o", str(tmp_path), "--crop-llm", "codex", "--crop-llm-model", "small"])
+
+    assert made == ["small"]
+    assert ["frames sampled" in c[0] for c in fake_backends.calls] == [True]
+    assert len(report_only.calls) == 1 and "frames sampled" not in report_only.calls[0][0]
+    assert (tmp_path / "my-talk" / "report.md").read_text().startswith("# Report from claude")
+
+
 class Spy:
     """Counts Whisper runs and slide detections while delegating to the real/fake implementations."""
 

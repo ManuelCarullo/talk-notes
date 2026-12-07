@@ -73,7 +73,13 @@ A frame is sampled every `--slide-interval` seconds and perceptually hashed; a n
 
 ### LLM backends
 
-`--llm` picks the backend for `--crop auto` and the report; `--llm-model` overrides its model.
+`--llm` picks the backend for `--crop auto` and the report; `--llm-model` overrides its model. `--crop-llm` and `--crop-llm-model` give `--crop auto` its own backend and model, for example a cheap vision model for the crop and a stronger one for the report:
+
+```sh
+talk-notes talk.mp4 --llm anthropic --crop-llm openai --crop-llm-model gpt-6-luna
+```
+
+Without them the crop uses `--llm`, and `--llm-model` too if the backend is the same. The transcript never uses the LLM: it comes from Whisper, or with `--transcript captions` from the site's captions.
 
 - `claude` (default): runs the Claude Code CLI (`claude -p`) read-only in the output folder.
 - `codex`: runs the Codex CLI (`codex exec`) in a read-only sandbox in the output folder, using your Codex login and default model.
