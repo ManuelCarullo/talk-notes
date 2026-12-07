@@ -26,6 +26,10 @@ Terms used in talk-notes' code, docs and reviews.
 
 **Label**: the tag that starts each point in a report: Problem, Cause, Evidence, Solution, Recommendation, Opinion or Caveat.
 
-**LLM backend**: a way to ask an LLM a question about text and image files (`--llm`): Claude Code, Codex or Ollama.
+**LLM backend**: a way to ask an LLM a question about text and image files (`--llm`): Claude Code, Codex, the Claude API or Ollama.
+
+**Job**: one talk submitted through the web app: its source, options and status (queued, running, done, failed). Its talk folder is `talks/<job id>/` in the data folder.
+
+**Library**: the web app's data folder and the talks in it, shared by everyone who uses the app.
 
 **Adapter**: the module in `llm/` that implements one LLM backend behind `ask(prompt, files)`. `FakeLLM` is the adapter for tests.

@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+{% block title %}{{ job.name }} · Talk notes{% endblock %}
+{% block head %}
+  {# Relative links in talk.md and report.md (slides/...) point into the talk folder. #}
+  <base href="/talks/{{ job.id }}/files/">
+  {% if active %}<meta http-equiv="refresh" content="5">{% endif %}
+{% endblock %}
+{% block main %}
+<h1>{{ job.name }}</h1>
+<p class="meta">
+  {% if job.is_url %}<a href="{{ job.source }}" rel="noopener noreferrer" target="_blank">{{ job.source }}</a>{% else %}Uploaded file {{ job.source }}{% endif %}
+  · added {{ job.created[:16] | replace("T", " ") }} UTC
+</p>
+
+{% if job.status == "queued" %}
+<p class="notice">Waiting{% if position %} behind {{ position }} other talk{{ "s" if position > 1 }}{% endif %}. This page updates by itself.</p>
+{% elif job.status == "running" %}
+<p class="notice">Processing. This page updates by itself; you can close it and come back later.</p>
+<pre class="log">{{ log }}</pre>
+{% elif job.status == "failed" %}
+<p class="error">Processing failed: {{ job.error }}</p>
+<details><summary>Details</summary><pre class="log">{{ log }}</pre></details>
+{% endif %}
+
+<div class="actions">
+  {% if job.status in ("done", "failed") and (docs or slides) %}<a class="button" href="/talks/{{ job.id }}/download">Download all (zip)</a>{% endif %}
+  {% if can_retry %}
+  <form action="/talks/{{ job.id }}/retry" method="post"><button type="submit">Try again</button></form>
+  {% endif %}
+  {% if job.status != "running" %}
+  <form action="/talks/{{ job.id }}/delete" method="post" onsubmit="return confirm('Delete this talk and its notes?')">
+    <button type="submit" class="danger">Delete</button>
+  </form>
+  {% endif %}
+</div>
+
+{% if docs %}
+<nav class="tabs">
+  {% for name, label in docs.items() %}
+  <a href="/talks/{{ job.id }}?doc={{ name }}"{% if name == doc %} class="current"{% endif %}>{{ label }}</a>
+  {% endfor %}
+  {% if slides %}<a href="/talks/{{ job.id }}?doc=slides"{% if doc == "slides" %} class="current"{% endif %}>Slides ({{ slides | length }})</a>{% endif %}
+</nav>
+{% endif %}
+
+{% if doc == "slides" %}
+<div class="slides">
+  {% for name in slides %}<a href="slides/{{ name }}" target="_blank"><img src="slides/{{ name }}" alt="{{ name }}" loading="lazy"></a>{% endfor %}
+</div>
+{% elif html %}
+<article class="markdown">{{ html | safe }}</article>
+{% endif %}
+{% endblock %}

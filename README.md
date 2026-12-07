@@ -77,10 +77,32 @@ A frame is sampled every `--slide-interval` seconds and perceptually hashed; a n
 
 - `claude` (default): runs the Claude Code CLI (`claude -p`) read-only in the output folder.
 - `codex`: runs the Codex CLI (`codex exec`) in a read-only sandbox in the output folder, using your Codex login and default model.
+- `anthropic`: calls the Claude API with an API key from `ANTHROPIC_API_KEY` (install `talk-notes[anthropic]`; model `claude-opus-5-5`). Pay-per-use instead of a personal Claude login, so it suits a shared server.
 - `ollama`: uses a local Ollama server (`--ollama-url`, default `http://localhost:11434`; model `qwen3-vl:8b-instruct`). Start it with `OLLAMA_FLASH_ATTENTION=1 OLLAMA_KV_CACHE_TYPE=q8_0 ollama serve` to fit more of the model on the GPU.
 
 > [!WARNING]
 > Small local models can get the crop wrong and put made-up claims, quotes and links in the report. Use `ollama` only with a GPU that can run models larger than 8 GB, and check its reports against `talk.md`.
+
+## Web app
+
+`talk-notes serve` runs a small web app for people who would rather not use a terminal: paste a link or upload a video, choose a transcript (Whisper, or the site's captions for links) and whether to write a report, then come back to read the report and transcript, browse the slides, or download everything as a zip. Talks are processed one at a time, each by the `talk-notes` command, and every talk is in one shared library.
+
+```sh
+uv tool install "talk-notes[web,anthropic]"
+ANTHROPIC_API_KEY=... talk-notes serve --data ~/talk-notes-data   # http://127.0.0.1:8000
+```
+
+- `--data` (or `TALK_NOTES_DATA`) holds the talks, logs, pending uploads and a SQLite database.
+- `--llm` (or `TALK_NOTES_WEB_LLM`, default `anthropic`) is the backend for the crop and reports; `none` turns both off and hides the report option.
+- `--max-upload-mb` (or `TALK_NOTES_MAX_UPLOAD_MB`, default 4096) limits uploads. A reverse proxy in front needs a matching body size limit.
+- Options for every talk, such as `whisper-model`, come from the usual `config.toml`.
+- There is no login: run it on a trusted network, or behind a proxy that authenticates.
+
+The container image `ghcr.io/manuelcarullo/talk-notes` runs the web app on port 8000 with its data, the Whisper model cache and an optional `config.toml` in the volume `/data`:
+
+```sh
+docker run -p 8000:8000 -v talk-notes:/data -e ANTHROPIC_API_KEY=... ghcr.io/manuelcarullo/talk-notes
+```
 
 ## Using the output
 

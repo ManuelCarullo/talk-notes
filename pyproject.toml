@@ -40,11 +40,22 @@ gpu = [
     "nvidia-cublas-cu12",
     "nvidia-cudnn-cu12>=9,<10",
 ]
+web = [
+    "fastapi>=0.115",
+    "jinja2>=3.1",
+    "markdown-it-py>=3",
+    "python-multipart>=0.0.9",
+    "uvicorn>=0.30",
+]
+anthropic = [
+    "anthropic>=2",
+]
 
 [dependency-groups]
 dev = [
     "pytest>=8",
     "ruff==0.17.6",
+    "talk-notes[anthropic,web]",
 ]
 
 [project.scripts]
@@ -56,3 +67,6 @@ build-backend = "hatchling.build"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+
+[tool.uv.sources]
+talk-notes = { workspace = true }

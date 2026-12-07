@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% block main %}
+<section class="card">
+  <h1>Add a talk</h1>
+  <p class="hint">Paste a YouTube link, or upload a recording. You can close this page while it is processed and come back later.</p>
+  {% if error %}<p class="error">{{ error }}</p>{% endif %}
+  <form action="/talks" method="post" enctype="multipart/form-data" class="submit">
+    <label>Link to the video
+      <input type="url" name="url" placeholder="https://www.youtube.com/watch?v=..." autocomplete="off">
+    </label>
+    <p class="or">or</p>
+    <label>Video file (up to {{ (max_upload_mb / 1024) | round(1) }} GB)
+      <input type="file" name="video" accept="video/*,audio/*">
+    </label>
+    <fieldset>
+      <legend>Transcript</legend>
+      <label class="choice"><input type="radio" name="transcript" value="whisper" checked>
+        Accurate: transcribe the speech here (takes about a third of the talk's length)</label>
+      <label class="choice"><input type="radio" name="transcript" value="captions">
+        Fast: use YouTube's captions (links only; less punctuation)</label>
+    </fieldset>
+    {% if reports %}
+    <label class="choice"><input type="checkbox" name="report" value="true">
+      Write a report: a structured summary of the talk by Claude (costs a few cents)</label>
+    {% endif %}
+    <details>
+      <summary>More options</summary>
+      <label>Spoken language (optional, e.g. <code>en</code> or <code>de</code>; detected if empty)
+        <input type="text" name="language" maxlength="3" size="4" autocomplete="off">
+      </label>
+    </details>
+    <button type="submit">Add talk</button>
+  </form>
+</section>
+
+<section>
+  <h2>Library</h2>
+  {% if not jobs %}
+  <p class="hint">No talks yet.</p>
+  {% else %}
+  <ul class="library">
+    {% for job in jobs %}
+    <li>
+      <a href="/talks/{{ job.id }}">{{ job.name }}</a>
+      <span class="status status-{{ job.status }}">{{ {"queued": "Waiting", "running": "Processing", "done": "Ready", "failed": "Failed"}[job.status] }}</span>
+      <span class="date">{{ job.created[:10] }}</span>
+    </li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+</section>
+{% endblock %}

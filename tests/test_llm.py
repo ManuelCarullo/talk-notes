@@ -13,6 +13,7 @@ from PIL import Image
 
 from talk_notes.llm import (
     ADAPTERS,
+    AnthropicLLM,
     ClaudeCodeLLM,
     CodexLLM,
     FakeLLM,
@@ -20,6 +21,7 @@ from talk_notes.llm import (
     OllamaLLM,
     make_llm,
 )
+from talk_notes.llm import anthropic_api as anthropic_module
 from talk_notes.llm import ollama as ollama_module
 
 # --- registry ---------------------------------------------------------------------------------
@@ -28,7 +30,8 @@ def test_make_llm_returns_each_registered_backend():
     assert isinstance(make_llm("claude"), ClaudeCodeLLM)
     assert isinstance(make_llm("codex"), CodexLLM)
     assert isinstance(make_llm("ollama", "some-model"), OllamaLLM)
-    assert set(ADAPTERS) == {"claude", "codex", "ollama"}
+    assert isinstance(make_llm("anthropic"), AnthropicLLM)
+    assert set(ADAPTERS) == {"anthropic", "claude", "codex", "ollama"}
 
 
 def test_make_llm_rejects_unknown_backend():
@@ -302,3 +305,105 @@ def test_ollama_unreadable_image_raises_llm_error(tmp_path, ollama_stub):
     bad.write_bytes(b"not an image")
     with pytest.raises(LLMError, match="cannot read image"):
         OllamaLLM("m", ollama_stub.url).ask("hi", [bad])
+
+
+# --- Claude API -----------------------------------------------------------------------------
+
+class _AnthropicStub:
+    """A local HTTP server answering /v1/messages with a streamed message; records requests."""
+
+    def __init__(self):
+        self.requests: list[dict] = []
+        self.answer, self.stop_reason, self.status = "the answer", "end_turn", 200
+        stub = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_POST(self):
+                body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                stub.requests.append({"path": self.path, "headers": {k.lower(): v for k, v in self.headers.items()},
+                                      "body": body})
+                if stub.status != 200:
+                    data = json.dumps({"type": "error", "error": {"type": "authentication_error",
+                                                                 "message": "invalid x-api-key"}}).encode()
+                    self.send_response(stub.status)
+                    self.send_header("Content-Type", "application/json")
+                    self.send_header("Content-Length", str(len(data)))
+                    self.end_headers()
+                    self.wfile.write(data)
+                    return
+                events = [
+                    ("message_start", {"type": "message_start", "message": {
+                        "id": "msg_1", "type": "message", "role": "assistant", "model": body["model"], "content": [],
+                        "stop_reason": None, "stop_sequence": None, "usage": {"input_tokens": 1, "output_tokens": 0}}}),
+                    ("content_block_start", {"type": "content_block_start", "index": 0,
+                                             "content_block": {"type": "text", "text": ""}}),
+                    ("content_block_delta", {"type": "content_block_delta", "index": 0,
+                                             "delta": {"type": "text_delta", "text": stub.answer}}),
+                    ("content_block_stop", {"type": "content_block_stop", "index": 0}),
+                    ("message_delta", {"type": "message_delta", "usage": {"output_tokens": 3},
+                                       "delta": {"stop_reason": stub.stop_reason, "stop_sequence": None}}),
+                    ("message_stop", {"type": "message_stop"}),
+                ]
+                data = "".join(f"event: {name}\ndata: {json.dumps(event)}\n\n" for name, event in events).encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "text/event-stream")
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+
+            def log_message(self, *args):
+                pass
+
+        self.server = HTTPServer(("127.0.0.1", 0), Handler)
+        self.url = f"http://127.0.0.1:{self.server.server_port}"
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+
+@pytest.fixture
+def anthropic_stub(monkeypatch):
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test-key")
+    stub = _AnthropicStub()
+    yield stub
+    stub.server.shutdown()
+
+
+def test_anthropic_sends_files_and_downscaled_images_inline(tmp_path, anthropic_stub):
+    talk = tmp_path / "talk.md"
+    talk.write_text("# Talk", encoding="utf-8")
+    images = _images(tmp_path / "slides", 2, size=(3000, 1500))
+    answer = AnthropicLLM("m", base_url=anthropic_stub.url).ask("Prompt.", [talk, *images])
+
+    assert answer == "the answer"
+    (request,) = anthropic_stub.requests
+    assert request["path"].startswith("/v1/messages")
+    assert "test-key" in (request["headers"].get("x-api-key", "") + request["headers"].get("authorization", ""))
+    assert anthropic_module.FALLBACK_BETA in request["headers"]["anthropic-beta"]
+    body = request["body"]
+    assert body["model"] == "m" and body["stream"] is True and body["fallbacks"] == "default"
+    content = body["messages"][0]["content"]
+    assert content[0] == {"type": "text", "text": "--- File talk.md ---\n# Talk"}
+    assert content[1]["text"] == "Image slides/slide_000.jpg:"
+    image = Image.open(io.BytesIO(base64.b64decode(content[2]["source"]["data"])))
+    assert max(image.size) == anthropic_module.MAX_IMAGE_SIDE
+    assert content[-1] == {"type": "text", "text": "Prompt."}
+
+
+@pytest.mark.parametrize("stop_reason, message", [("refusal", "declined"), ("max_tokens", "token limit")])
+def test_anthropic_unfinished_answer_raises_llm_error(anthropic_stub, stop_reason, message):
+    anthropic_stub.stop_reason = stop_reason
+    with pytest.raises(LLMError, match=message):
+        AnthropicLLM(base_url=anthropic_stub.url).ask("Prompt.")
+
+
+def test_anthropic_rejected_key_raises_llm_error(anthropic_stub):
+    anthropic_stub.status = 401
+    with pytest.raises(LLMError, match="ANTHROPIC_API_KEY"):
+        AnthropicLLM(base_url=anthropic_stub.url).ask("Prompt.")
+    assert len(anthropic_stub.requests) == 1  # no retries for a bad key
+
+
+def test_anthropic_too_many_images_raises_before_sending(tmp_path, anthropic_stub):
+    images = _images(tmp_path / "slides", anthropic_module.MAX_IMAGES + 1)
+    with pytest.raises(LLMError, match="at most 100"):
+        AnthropicLLM(base_url=anthropic_stub.url).ask("Prompt.", images)
+    assert anthropic_stub.requests == []
