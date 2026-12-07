@@ -77,7 +77,7 @@ A frame is sampled every `--slide-interval` seconds and perceptually hashed; a n
 
 - `claude` (default): runs the Claude Code CLI (`claude -p`) read-only in the output folder.
 - `codex`: runs the Codex CLI (`codex exec`) in a read-only sandbox in the output folder, using your Codex login and default model.
-- `anthropic`: calls the Claude API with an API key from `ANTHROPIC_API_KEY` (install `talk-notes[anthropic]`; model `claude-opus-5-5`). Pay-per-use instead of a personal Claude login, so it suits a shared server.
+- `anthropic`: calls the Claude API with an API key from `ANTHROPIC_API_KEY` (install `talk-notes[anthropic]`; model `claude-sonnet-5-5`, or `--llm-model claude-opus-5-5` for somewhat better structured reports at twice the price per token). Pay-per-use instead of a personal Claude login, so it suits a shared server. Slides are sent at up to 1024 px, and each request logs its tokens and cost; a report on a 20-minute talk with about 100 slides costs about $0.30.
 - `ollama`: uses a local Ollama server (`--ollama-url`, default `http://localhost:11434`; model `qwen3-vl:8b-instruct`). Start it with `OLLAMA_FLASH_ATTENTION=1 OLLAMA_KV_CACHE_TYPE=q8_0 ollama serve` to fit more of the model on the GPU.
 
 > [!WARNING]

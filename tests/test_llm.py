@@ -407,3 +407,15 @@ def test_anthropic_too_many_images_raises_before_sending(tmp_path, anthropic_stu
     with pytest.raises(LLMError, match="at most 100"):
         AnthropicLLM(base_url=anthropic_stub.url).ask("Prompt.", images)
     assert anthropic_stub.requests == []
+
+
+def test_anthropic_defaults_to_sonnet_and_logs_usage(anthropic_stub, capsys):
+    AnthropicLLM(base_url=anthropic_stub.url).ask("Prompt.")
+    assert anthropic_stub.requests[0]["body"]["model"] == anthropic_module.DEFAULT_MODEL == "claude-sonnet-5-5"
+    assert "Claude API usage: 1 input, 3 output tokens, about $0.00" in capsys.readouterr().err
+
+
+def test_anthropic_logs_tokens_only_for_unknown_model(anthropic_stub, capsys):
+    AnthropicLLM("m", base_url=anthropic_stub.url).ask("Prompt.")
+    err = capsys.readouterr().err
+    assert "Claude API usage: 1 input, 3 output tokens" in err and "$" not in err

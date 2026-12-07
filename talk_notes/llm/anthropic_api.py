@@ -6,15 +6,22 @@ from pathlib import Path
 from PIL import Image
 
 from talk_notes.llm.base import LLMError, common_dir, is_image
+from talk_notes.util import log
 
-DEFAULT_MODEL = "claude-opus-5-5"
+# Sonnet writes reports close to Opus's for half the price (one 23-minute talk: $0.30 against
+# about $1); --llm-model claude-opus-5-5 picks Opus.
+DEFAULT_MODEL = "claude-sonnet-5-5"
+# USD per million input and output tokens, for the cost line in the log; other models log tokens only.
+PRICES = {"claude-sonnet-5-5": (2.0, 10.0), "claude-opus-5-5": (4.0, 20.0), "claude-haiku-5-5": (0.10, 0.50)}
 # Reports can be long, and thinking counts towards the limit; streaming keeps such a request
 # within the HTTP timeouts.
 MAX_TOKENS = 64000
 # The Messages API takes at most 100 images per request, and with more than 20 each must be at
-# most 2000 px a side. 1568 px is the size the API itself scales larger images down to.
+# most 2000 px a side. Images cost about width x height / 750 tokens, so slides dominate a
+# report's price; at 1024 px slide text stays readable for about 40% of the tokens of 1568 px
+# (the size the API itself scales larger images down to).
 MAX_IMAGES = 100
-MAX_IMAGE_SIDE = 1568
+MAX_IMAGE_SIDE = 1024
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
 
 
@@ -30,6 +37,17 @@ def _image_block(path: Path) -> dict:
         raise LLMError(f"cannot read image {path}: {e}") from None
     return {"type": "image", "source": {"type": "base64", "media_type": "image/jpeg",
                                         "data": base64.standard_b64encode(buf.getvalue()).decode()}}
+
+
+def _log_usage(message) -> None:
+    """One log line with the request's tokens and, for a known model, its cost."""
+    usage = message.usage
+    line = f"  Claude API usage: {usage.input_tokens} input, {usage.output_tokens} output tokens"
+    price = PRICES.get(message.model)
+    if price and not usage.cache_read_input_tokens and not usage.cache_creation_input_tokens:
+        cost = (usage.input_tokens * price[0] + usage.output_tokens * price[1]) / 1e6
+        line += f", about ${cost:.2f}"
+    log(line)
 
 
 class AnthropicLLM:
@@ -79,6 +97,7 @@ class AnthropicLLM:
         except anthropic.AnthropicError as e:
             raise LLMError(f"Claude API request failed: {e}") from None
 
+        _log_usage(message)
         if message.stop_reason == "refusal":
             raise LLMError("the Claude API declined to answer")
         if message.stop_reason == "max_tokens":
