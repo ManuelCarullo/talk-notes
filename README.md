@@ -20,7 +20,7 @@ uv tool install talk-notes            # CPU only
 uv tool install "talk-notes[gpu]"     # NVIDIA GPU (CUDA 12)
 ```
 
-Or run it without installing: `uvx talk-notes ...`, or `uvx "talk-notes[gpu]" ...` for the GPU. `pip install talk-notes` works too. The GPU libraries are about 1.5 GB, downloaded once. YouTube downloads also need Node or Deno on `PATH`. ffmpeg is taken from `PATH`, or a bundled build is used.
+Or run it without installing: `uvx talk-notes ...`, or `uvx "talk-notes[gpu]" ...` for the GPU. `pip install talk-notes` works too. The GPU libraries are about 1.5 GB, downloaded once. GPU transcription is supported on Linux only; on macOS and Windows talk-notes runs on the CPU. YouTube downloads also need Node or Deno on `PATH`. ffmpeg is taken from `PATH`, or a bundled build is used.
 
 ## Usage
 
