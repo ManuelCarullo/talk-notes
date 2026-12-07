@@ -8,6 +8,7 @@ written down here, so check them now and then.
 
 import json
 import os
+import shutil
 import urllib.request
 from collections.abc import Callable
 from urllib.parse import urlsplit
@@ -18,7 +19,8 @@ from talk_notes.web.jobs import split_model
 
 Price = tuple[float, float]
 
-# Suggested models, cheapest last within each provider; the first suggestion is the default.
+# Suggested models; the first suggestion is the default. Claude Code takes its model aliases.
+SUGGESTED_CLAUDE_CODE = ["sonnet", "opus", "haiku"]
 SUGGESTED_ANTHROPIC = ["claude-sonnet-5-5", "claude-haiku-5-5", "claude-opus-5-5"]
 # OpenAI list prices, December 2026.
 OPENAI_PRICES: dict[str, Price] = {"gpt-6.1-terra": (1.0, 5.0), "gpt-6-luna": (0.1, 0.5), "gpt-6.2-sol": (2.0, 10.0)}
@@ -27,7 +29,8 @@ SUGGESTED_OPENROUTER = ["anthropic/claude-sonnet-5-5", "google/gemini-4-hydrogen
                         "google/gemini-3.5-flash-lite", "openai/gpt-6.1-terra", "openai/gpt-6-luna",
                         "anthropic/claude-haiku-5-5"]
 
-PROVIDERS = {"anthropic": "Claude API", "claude": "Claude Code", "codex": "Codex", "ollama": "Ollama"}
+PROVIDERS = {"anthropic": "Claude API", "claude": "Claude subscription (Claude Code)", "codex": "Codex",
+             "ollama": "Ollama"}
 
 
 def openai_url() -> str:
@@ -77,9 +80,12 @@ class Catalog:
             else None
 
     def suggestions(self) -> list[str]:
-        """Suggested choices: Claude API models with ANTHROPIC_API_KEY, OpenAI's or OpenRouter's with
-        OPENAI_API_KEY. OpenRouter suggestions it doesn't list as reading images are left out."""
+        """Suggested choices: Claude Code models with CLAUDE_CODE_OAUTH_TOKEN and the `claude` CLI (a
+        subscription, so first), Claude API models with ANTHROPIC_API_KEY, OpenAI's or OpenRouter's
+        with OPENAI_API_KEY. OpenRouter suggestions it doesn't list as reading images are left out."""
         choices = []
+        if os.environ.get("CLAUDE_CODE_OAUTH_TOKEN") and shutil.which("claude"):
+            choices += [f"claude:{m}" for m in SUGGESTED_CLAUDE_CODE]
         if os.environ.get("ANTHROPIC_API_KEY"):
             choices += [f"anthropic:{m}" for m in SUGGESTED_ANTHROPIC]
         if os.environ.get("OPENAI_API_KEY"):
@@ -102,7 +108,10 @@ class Catalog:
 
     def label(self, choice: str) -> str:
         """The choice's model and, where known, its price: `gpt-6-luna · $0.10 / $0.50`."""
-        model = split_model(choice)[1] or "default model"
+        backend, model = split_model(choice)
+        model = model or "default model"
+        if backend == "claude":
+            return f"{model} · subscription"
         price = self.price(choice)
         return f"{model} · ${price[0]:.2f} / ${price[1]:.2f}" if price else model
 

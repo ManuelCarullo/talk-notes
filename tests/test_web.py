@@ -218,7 +218,7 @@ OPENROUTER = {"anthropic/claude-sonnet-5-5": ((2.0, 10.0), True), "google/gemini
 
 @pytest.fixture
 def keys(monkeypatch):
-    for name in ("ANTHROPIC_API_KEY", "OPENAI_API_KEY", "OPENAI_BASE_URL"):
+    for name in ("ANTHROPIC_API_KEY", "OPENAI_API_KEY", "OPENAI_BASE_URL", "CLAUDE_CODE_OAUTH_TOKEN"):
         monkeypatch.delenv(name, raising=False)
     return monkeypatch
 
@@ -253,3 +253,19 @@ def test_claude_api_and_openai_suggestions_use_written_down_prices(keys):
     assert suggestions[0] == "anthropic:claude-sonnet-5-5" and "openai:gpt-6-luna" in suggestions
     assert catalog.label("openai:gpt-6-luna") == "gpt-6-luna · $0.10 / $0.50"
     assert catalog.label("anthropic:claude-haiku-5-5") == "claude-haiku-5-5 · $0.10 / $0.50"
+
+
+def test_claude_subscription_models_come_first_when_the_cli_and_token_are_there(keys):
+    from talk_notes.web import models
+
+    keys.setenv("ANTHROPIC_API_KEY", "k")
+    keys.setenv("CLAUDE_CODE_OAUTH_TOKEN", "t")
+    keys.setattr(models.shutil, "which", lambda name: None)
+    assert not any(c.startswith("claude:") for c in Catalog(openrouter=lambda: None).suggestions())  # no CLI
+    keys.setattr(models.shutil, "which", lambda name: f"/usr/bin/{name}")
+    catalog = Catalog(openrouter=lambda: None)
+    suggestions = catalog.suggestions()
+    assert suggestions[:3] == ["claude:sonnet", "claude:opus", "claude:haiku"]
+    assert suggestions[3] == "anthropic:claude-sonnet-5-5"
+    assert catalog.label("claude:sonnet") == "sonnet · subscription"
+    assert catalog.groups(["claude:sonnet"])[0][0] == "Claude subscription (Claude Code)"

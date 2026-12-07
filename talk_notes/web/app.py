@@ -221,8 +221,9 @@ def serve(argv: list[str] | None = None) -> None:
                    help="folder for the talks, logs, uploads and database (env TALK_NOTES_DATA)")
     p.add_argument("--host", default="127.0.0.1", help="address to listen on (0.0.0.0 in a container)")
     p.add_argument("--port", type=int, default=8000)
-    p.add_argument("--llm", default=os.environ.get("TALK_NOTES_WEB_LLM", "anthropic"),
-                   help="LLM backend for the auto crop and reports, or 'none' for neither (env TALK_NOTES_WEB_LLM)")
+    p.add_argument("--llm", default=os.environ.get("TALK_NOTES_WEB_LLM"),
+                   help="LLM backend for the auto crop and reports, or 'none' for neither (env TALK_NOTES_WEB_LLM; "
+                        "default: the first suggested model, else anthropic)")
     p.add_argument("--models", default=os.environ.get("TALK_NOTES_WEB_MODELS", ""),
                    help="comma-separated model choices offered for the report and crop, each `backend:model`, "
                         "e.g. anthropic:claude-sonnet-5-5,openai:google/gemini-3.5-flash-lite; the first is "
@@ -232,14 +233,18 @@ def serve(argv: list[str] | None = None) -> None:
     args = p.parse_args(argv)
     from talk_notes.llm import ADAPTERS
 
+    explicit = args.llm is not None
+    args.llm = args.llm or "anthropic"
     if args.llm != "none" and args.llm not in ADAPTERS:
         p.error(f"--llm must be one of {', '.join(sorted(ADAPTERS))} or none")
     catalog = Catalog()
     models = [m.strip() for m in args.models.split(",") if m.strip()] if args.llm != "none" else []
     if not models and args.llm != "none":
         models = catalog.suggestions()
-        if not any(split_model(m)[0] == args.llm for m in models):
+        if not models or explicit and not any(split_model(m)[0] == args.llm for m in models):
             models = [args.llm, *models]
+        elif explicit:  # the chosen backend's suggestions first, so the default is one of them
+            models.sort(key=lambda m: split_model(m)[0] != args.llm)
     for choice in models:
         backend, model = split_model(choice)
         if backend not in ADAPTERS:
