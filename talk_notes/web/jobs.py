@@ -27,7 +27,7 @@ CREATE TABLE IF NOT EXISTS jobs (
     owner TEXT,               -- who submitted it; NULL means the shared library
     source TEXT NOT NULL,     -- URL, or the uploaded file's name
     upload INTEGER NOT NULL,  -- 1 if source is a file in uploads/<id>/
-    options TEXT NOT NULL,    -- JSON: transcript, report, language
+    options TEXT NOT NULL,    -- JSON: transcript, report, language, llm, crop_llm
     status TEXT NOT NULL,
     title TEXT,
     error TEXT,
@@ -166,8 +166,18 @@ class Library:
         return "\n".join(path.read_text(encoding="utf-8", errors="replace").splitlines()[-lines:])
 
 
+def split_model(choice: str) -> tuple[str, str | None]:
+    """A model choice, `backend` or `backend:model`, as (backend, model or None).
+
+    Only the first colon separates them: model names such as OpenRouter's `...:free` contain colons.
+    """
+    backend, _, model = choice.partition(":")
+    return backend, model or None
+
+
 def talk_notes_command(library: Library, job: Job, llm: str | None) -> list[str]:
-    """The `talk-notes` command line for a job. `llm` None means no LLM: no auto crop, no report."""
+    """The `talk-notes` command line for a job. `llm` is the default model choice (`backend` or
+    `backend:model`) for jobs that chose none; None means no LLM: no auto crop, no report."""
     source = str(library.upload_dir(job.id) / job.source) if job.upload else job.source
     opts = job.options
     cmd = [sys.executable, "-m", "talk_notes", source, "--out", str(library.data / "talks"), "--name", job.id,
@@ -175,7 +185,9 @@ def talk_notes_command(library: Library, job: Job, llm: str | None) -> list[str]
     if opts.get("language"):
         cmd += ["--language", opts["language"]]
     if llm:
-        cmd += ["--llm", llm]
+        for flag, key in (("--llm", "llm"), ("--crop-llm", "crop_llm")):
+            backend, model = split_model(opts.get(key) or llm)
+            cmd += [flag, backend] + ([f"{flag}-model", model] if model else [])
     else:
         cmd += ["--crop", "none"]
     cmd.append("--report" if llm and opts.get("report") else "--no-report")

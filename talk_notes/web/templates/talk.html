@@ -10,6 +10,7 @@
 <p class="meta">
   {% if job.is_url %}<a href="{{ job.source }}" rel="noopener noreferrer" target="_blank">{{ job.source }}</a>{% else %}Uploaded file {{ job.source }}{% endif %}
   · added {{ job.created[:16] | replace("T", " ") }} UTC
+  {% if job.options.get("report") and job.options.get("llm") %}· report by {{ model_label(job.options["llm"]) }}{% endif %}
 </p>
 
 {% if job.status == "queued" %}

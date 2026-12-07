@@ -67,3 +67,27 @@ def test_config_path_follows_xdg_config_home(monkeypatch, tmp_path):
     monkeypatch.setattr("sys.platform", "linux")
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
     assert config_path() == tmp_path / "talk-notes" / "config.toml"
+
+
+def test_openai_backend_needs_a_model():
+    with pytest.raises(SystemExit):
+        cli.parse_args(["talk.mp4", "--llm", "openai"])
+    args = cli.parse_args(["talk.mp4", "--llm", "openai", "--llm-model", "m", "--openai-url", "http://x/v1"])
+    assert args.openai_url == "http://x/v1"
+
+
+@pytest.mark.parametrize(("argv", "expected"), [
+    ([], ("claude", None)),
+    (["--llm-model", "big"], ("claude", "big")),
+    (["--llm-model", "big", "--crop-llm", "claude"], ("claude", "big")),
+    (["--llm-model", "big", "--crop-llm", "codex"], ("codex", None)),
+    (["--llm-model", "big", "--crop-llm-model", "small"], ("claude", "small")),
+])
+def test_crop_llm_falls_back_to_the_report_llm(argv, expected):
+    assert cli.crop_llm_settings(cli.parse_args(["talk.mp4", *argv])) == expected
+
+
+def test_openai_crop_backend_needs_a_model():
+    with pytest.raises(SystemExit):
+        cli.parse_args(["talk.mp4", "--crop-llm", "openai"])
+    cli.parse_args(["talk.mp4", "--llm", "openai", "--llm-model", "m", "--crop-llm", "openai"])

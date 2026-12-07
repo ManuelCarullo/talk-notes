@@ -15,7 +15,7 @@ def fake_backends(monkeypatch):
     llm = FakeLLM(lambda prompt, files: json.dumps({"box": [0.18, 0.04, 0.95, 0.82],
                                                     "camera": [0.76, 0.54, 0.92, 0.78], "layout": "box"})
                   if "frames sampled" in prompt else "# Report\n\n**Talk type:** test")
-    monkeypatch.setitem(ADAPTERS, "claude", lambda model, url: llm)
+    monkeypatch.setitem(ADAPTERS, "claude", lambda *args: llm)
     monkeypatch.setattr(transcribe, "resolve_device", lambda device: "cpu")
     monkeypatch.setattr(transcribe, "whisper_transcript", lambda audio, *a: SEGMENTS)
     return llm
@@ -41,6 +41,21 @@ def test_local_video_end_to_end(two_slide_video, tmp_path, fake_backends):
     assert (outdir / "report.md").read_text().startswith("# Report")
     prompts = [c[0] for c in fake_backends.calls]
     assert len(prompts) == 2 and "frames sampled" in prompts[0]
+
+
+
+def test_crop_and_report_can_use_different_backends(two_slide_video, tmp_path, fake_backends, monkeypatch):
+    made = []
+    monkeypatch.setitem(ADAPTERS, "codex", lambda model, *rest: made.append(model) or fake_backends)
+    report_only = FakeLLM(lambda prompt, files: "# Report from claude")
+    monkeypatch.setitem(ADAPTERS, "claude", lambda *args: report_only)
+
+    cli.main([str(two_slide_video), "-o", str(tmp_path), "--crop-llm", "codex", "--crop-llm-model", "small"])
+
+    assert made == ["small"]
+    assert ["frames sampled" in c[0] for c in fake_backends.calls] == [True]
+    assert len(report_only.calls) == 1 and "frames sampled" not in report_only.calls[0][0]
+    assert (tmp_path / "my-talk" / "report.md").read_text().startswith("# Report from claude")
 
 
 class Spy:
@@ -112,7 +127,7 @@ def test_failed_auto_crop_is_retried_next_run(two_slide_video, tmp_path, monkeyp
             raise answer
         return answer
 
-    monkeypatch.setitem(ADAPTERS, "claude", lambda model, url: FakeLLM(ask))
+    monkeypatch.setitem(ADAPTERS, "claude", lambda *args: FakeLLM(ask))
     monkeypatch.setattr(transcribe, "resolve_device", lambda device: "cpu")
     monkeypatch.setattr(transcribe, "whisper_transcript", lambda *a: SEGMENTS)
     _run(two_slide_video, tmp_path, "--no-report")

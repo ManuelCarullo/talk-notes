@@ -1,11 +1,12 @@
 """The web app: submit a talk (URL or upload), follow its progress, read its notes."""
 
+import os
 import re
 import shutil
 import tempfile
 import zipfile
 from contextlib import asynccontextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from importlib.resources import files
 from pathlib import Path
 from typing import Annotated
@@ -26,8 +27,10 @@ from talk_notes.web.jobs import (
     Job,
     Library,
     Worker,
+    split_model,
     talk_notes_command,
 )
+from talk_notes.web.models import Catalog
 
 HERE = files("talk_notes.web")
 CHUNK = 1024 * 1024
@@ -38,8 +41,17 @@ DOCUMENTS = {"report.md": "Report", "talk.md": "Transcript"}
 @dataclass
 class Settings:
     data: Path
-    llm: str | None = "anthropic"  # None: no LLM, so no auto crop and no reports
+    # The default model choice, `backend` or `backend:model`. None: no LLM, so no auto crop and no reports.
+    llm: str | None = "anthropic"
     max_upload_mb: int = 4096
+    # Model choices offered for the report and the auto crop; empty offers only `llm`.
+    models: list[str] = field(default_factory=list)
+    catalog: Catalog = field(default_factory=lambda: Catalog(openrouter=lambda: None))
+
+    def choices(self) -> list[str]:
+        if self.llm is None:
+            return []
+        return self.models or [self.llm]
 
 
 def _markdown() -> MarkdownIt:
@@ -87,7 +99,12 @@ def create_app(settings: Settings, command=None, start_worker: bool = True) -> F
         return job
 
     def page(request: Request, name: str, **context) -> HTMLResponse:
-        return templates.TemplateResponse(request, name, {"reports": settings.llm is not None, **context})
+        return templates.TemplateResponse(request, name, {"reports": settings.llm is not None,
+                                                          "model_groups": settings.catalog.groups(settings.choices()),
+                                                          "settings_choices": settings.choices(),
+                                                          "default_model": settings.llm,
+                                                          "model_label": settings.catalog.describe,
+                                                          **context})
 
     @app.get("/", response_class=HTMLResponse)
     def index(request: Request, error: str | None = None):
@@ -96,7 +113,8 @@ def create_app(settings: Settings, command=None, start_worker: bool = True) -> F
     @app.post("/talks")
     def submit(url: Annotated[str, Form()] = "", video: Annotated[UploadFile | None, File()] = None,
                transcript: Annotated[str, Form()] = "whisper", report: Annotated[bool, Form()] = False,
-               language: Annotated[str, Form()] = ""):
+               language: Annotated[str, Form()] = "", llm: Annotated[str, Form()] = "",
+               crop_llm: Annotated[str, Form()] = ""):
         url = url.strip()
         has_file = video is not None and bool(video.filename)
         if bool(url) == has_file:
@@ -106,8 +124,13 @@ def create_app(settings: Settings, command=None, start_worker: bool = True) -> F
         language = language.strip().lower()
         if language and not re.fullmatch(r"[a-z]{2,3}", language):
             return RedirectResponse("/?error=Language+must+be+a+code+like+en+or+de.", status_code=303)
+        choices = settings.choices()
+        if any(c and c not in choices for c in (llm, crop_llm)):
+            return RedirectResponse("/?error=Choose+one+of+the+offered+models.", status_code=303)
         options = {"transcript": "captions" if transcript == "captions" else "whisper",
                    "report": report and settings.llm is not None, "language": language or None}
+        if choices:
+            options |= {"llm": llm or settings.llm, "crop_llm": crop_llm or settings.llm}
 
         job_id = library.new_id()
         if has_file:
@@ -189,7 +212,6 @@ def create_app(settings: Settings, command=None, start_worker: bool = True) -> F
 
 def serve(argv: list[str] | None = None) -> None:
     import argparse
-    import os
 
     import uvicorn
 
@@ -201,13 +223,31 @@ def serve(argv: list[str] | None = None) -> None:
     p.add_argument("--port", type=int, default=8000)
     p.add_argument("--llm", default=os.environ.get("TALK_NOTES_WEB_LLM", "anthropic"),
                    help="LLM backend for the auto crop and reports, or 'none' for neither (env TALK_NOTES_WEB_LLM)")
+    p.add_argument("--models", default=os.environ.get("TALK_NOTES_WEB_MODELS", ""),
+                   help="comma-separated model choices offered for the report and crop, each `backend:model`, "
+                        "e.g. anthropic:claude-sonnet-5-5,openai:google/gemini-3.5-flash-lite; the first is "
+                        "the default (env TALK_NOTES_WEB_MODELS; default: suggested models for the API keys set, "
+                        "else only --llm with its default model)")
     p.add_argument("--max-upload-mb", type=int, default=int(os.environ.get("TALK_NOTES_MAX_UPLOAD_MB", "4096")))
     args = p.parse_args(argv)
     from talk_notes.llm import ADAPTERS
 
     if args.llm != "none" and args.llm not in ADAPTERS:
         p.error(f"--llm must be one of {', '.join(sorted(ADAPTERS))} or none")
-    settings = Settings(args.data, None if args.llm == "none" else args.llm, args.max_upload_mb)
+    catalog = Catalog()
+    models = [m.strip() for m in args.models.split(",") if m.strip()] if args.llm != "none" else []
+    if not models and args.llm != "none":
+        models = catalog.suggestions()
+        if not any(split_model(m)[0] == args.llm for m in models):
+            models = [args.llm, *models]
+    for choice in models:
+        backend, model = split_model(choice)
+        if backend not in ADAPTERS:
+            p.error(f"--models: {choice!r} must start with one of {', '.join(sorted(ADAPTERS))}")
+        if backend == "openai" and not model:
+            p.error(f"--models: {choice!r} needs a model, e.g. openai:gpt-6-luna")
+    llm = None if args.llm == "none" else (models[0] if models else args.llm)
+    settings = Settings(args.data, llm, args.max_upload_mb, models, catalog)
     uvicorn.run(create_app(settings), host=args.host, port=args.port, proxy_headers=True)
 
 

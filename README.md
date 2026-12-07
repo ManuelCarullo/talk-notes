@@ -73,11 +73,24 @@ A frame is sampled every `--slide-interval` seconds and perceptually hashed; a n
 
 ### LLM backends
 
-`--llm` picks the backend for `--crop auto` and the report; `--llm-model` overrides its model.
+`--llm` picks the backend for `--crop auto` and the report; `--llm-model` overrides its model. `--crop-llm` and `--crop-llm-model` give `--crop auto` its own backend and model, for example a cheap vision model for the crop and a stronger one for the report:
+
+```sh
+talk-notes talk.mp4 --llm anthropic --crop-llm openai --crop-llm-model gpt-6-luna
+```
+
+Without them the crop uses `--llm`, and `--llm-model` too if the backend is the same. The transcript never uses the LLM: it comes from Whisper, or with `--transcript captions` from the site's captions.
 
 - `claude` (default): runs the Claude Code CLI (`claude -p`) read-only in the output folder.
 - `codex`: runs the Codex CLI (`codex exec`) in a read-only sandbox in the output folder, using your Codex login and default model.
 - `anthropic`: calls the Claude API with an API key from `ANTHROPIC_API_KEY` (install `talk-notes[anthropic]`; model `claude-sonnet-5-5` at medium effort, slides sent at 1024 px; `--llm-model claude-opus-5-5` for Opus, at about twice the cost; the log shows each request's tokens and cost). Pay-per-use instead of a personal Claude login, so it suits a shared server.
+- `openai`: calls any OpenAI-compatible Chat Completions API, so one backend covers OpenAI, OpenRouter, Gemini, Mistral and local servers such as vLLM. The model must read images; set it with `--llm-model` (there is no default). The base URL comes from `--openai-url`, else `OPENAI_BASE_URL`, else OpenAI's, and the key from `OPENAI_API_KEY`. Slides go at 1024 px, and the log shows each request's tokens (and its cost where the server reports it, as OpenRouter does). For example:
+
+  ```sh
+  OPENAI_API_KEY=sk-... talk-notes talk.mp4 --llm openai --llm-model gpt-6-luna
+  OPENAI_API_KEY=sk-or-... talk-notes talk.mp4 --llm openai --openai-url https://openrouter.ai/api/v1 --llm-model google/gemini-3.5-flash-lite
+  OPENAI_API_KEY=<Gemini key> talk-notes talk.mp4 --llm openai --openai-url https://generativelanguage.googleapis.com/v1beta/openai --llm-model gemini-3.5-flash-lite
+  ```
 - `ollama`: uses a local Ollama server (`--ollama-url`, default `http://localhost:11434`; model `qwen3-vl:8b-instruct`). Start it with `OLLAMA_FLASH_ATTENTION=1 OLLAMA_KV_CACHE_TYPE=q8_0 ollama serve` to fit more of the model on the GPU.
 
 > [!WARNING]
@@ -94,6 +107,13 @@ ANTHROPIC_API_KEY=... talk-notes serve --data ~/talk-notes-data   # http://127.0
 
 - `--data` (or `TALK_NOTES_DATA`) holds the talks, logs, pending uploads and a SQLite database.
 - `--llm` (or `TALK_NOTES_WEB_LLM`, default `anthropic`) is the backend for the crop and reports; `none` turns both off and hides the report option.
+- The form offers the models in dropdowns, one for the report and one for the crop, grouped by provider with their price per million input and output tokens. By default these are suggested models for the API keys set: Claude API models with `ANTHROPIC_API_KEY`, and OpenAI or OpenRouter models with `OPENAI_API_KEY` (OpenRouter when `OPENAI_BASE_URL` points at it). OpenRouter's prices come from its model list when the app starts, and suggestions it doesn't list as reading images are left out. Other prices are list prices in `talk_notes/web/models.py`.
+- `--models` (or `TALK_NOTES_WEB_MODELS`) replaces the suggestions with your own list, comma-separated as `backend:model`. The first one is the default and replaces `--llm`. `openai` models go to `OPENAI_BASE_URL` with `OPENAI_API_KEY`, for example OpenRouter:
+
+  ```sh
+  TALK_NOTES_WEB_MODELS=anthropic:claude-sonnet-5-5,anthropic:claude-haiku-5-5,openai:google/gemini-3.5-flash-lite \
+  OPENAI_BASE_URL=https://openrouter.ai/api/v1 OPENAI_API_KEY=sk-or-... ANTHROPIC_API_KEY=... talk-notes serve
+  ```
 - `--max-upload-mb` (or `TALK_NOTES_MAX_UPLOAD_MB`, default 4096) limits uploads. A reverse proxy in front needs a matching body size limit.
 - Options for every talk, such as `whisper-model`, come from the usual `config.toml`.
 - There is no login: run it on a trusted network, or behind a proxy that authenticates.

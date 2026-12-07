@@ -7,6 +7,7 @@ from starlette.testclient import TestClient
 
 from talk_notes.web.app import Settings, create_app
 from talk_notes.web.jobs import talk_notes_command
+from talk_notes.web.models import Catalog
 
 # Stands in for `talk-notes`: writes a talk folder like the real one, or fails like it.
 FAKE_TALK_NOTES = r"""
@@ -66,7 +67,7 @@ def test_url_talk_runs_and_shows_transcript_slides_and_report(web):
     web.run_next()
     (cmd,) = web.calls
     assert cmd[3:] == ["https://www.youtube.com/watch?v=abc", "--out", str(web.library.data / "talks"), "--name", job_id,
-                       "--transcript", "captions", "--llm", "anthropic", "--report"]
+                       "--transcript", "captions", "--llm", "anthropic", "--crop-llm", "anthropic", "--report"]
     job = web.library.get(job_id)
     assert job.status == "done" and job.title == "A Great Talk"
 
@@ -96,7 +97,8 @@ def test_upload_uses_whisper_and_skips_report_when_unticked(web):
     web.run_next()
     (cmd,) = web.calls
     assert cmd[3] == str(upload)
-    assert cmd[-5:] == ["--transcript", "whisper", "--llm", "anthropic", "--no-report"]  # captions need a URL
+    assert cmd[-7:] == ["--transcript", "whisper", "--llm", "anthropic", "--crop-llm", "anthropic",
+                        "--no-report"]  # captions need a URL
     assert web.library.get(job_id).status == "done"
     assert not upload.parent.exists()
 
@@ -167,3 +169,87 @@ def test_serve_is_dispatched_from_the_cli(monkeypatch):
     monkeypatch.setattr(web_app, "serve", lambda argv: seen.append(argv))
     cli.main(["serve", "--port", "9000"])
     assert seen == [["--port", "9000"]]
+
+
+MODELS = ["anthropic:claude-sonnet-5-5", "openai:google/gemini-3.5-flash-lite", "openai:meta/llama:free"]
+
+
+@pytest.fixture
+def web_models(tmp_path, monkeypatch):
+    monkeypatch.setenv("OPENAI_BASE_URL", "https://openrouter.ai/api/v1")
+    settings = Settings(tmp_path / "data", llm=MODELS[0], models=MODELS)
+    app = create_app(settings, start_worker=False)
+    with TestClient(app) as client:
+        client.library = app.state.library
+        yield client
+
+
+def test_model_dropdowns_offer_the_configured_models_by_provider(web_models):
+    page = web_models.get("/").text
+    assert page.count('<select name="llm">') == 1 and page.count('<select name="crop_llm">') == 1
+    assert '<optgroup label="Claude API">' in page and '<optgroup label="OpenRouter">' in page
+    assert '<option value="anthropic:claude-sonnet-5-5" selected>claude-sonnet-5-5 · $2.00 / $10.00</option>' in page
+    assert '<option value="openai:meta/llama:free">meta/llama:free</option>' in page
+
+
+def test_chosen_models_reach_the_command_and_the_talk_page(web_models):
+    r = submit(web_models, url="https://example.com/t", report="true", llm=MODELS[1], crop_llm=MODELS[2])
+    job_id = r.headers["location"].rsplit("/", 1)[1]
+    job = web_models.library.get(job_id)
+    cmd = talk_notes_command(web_models.library, job, MODELS[0])
+    assert cmd[-9:] == ["--llm", "openai", "--llm-model", "google/gemini-3.5-flash-lite",
+                        "--crop-llm", "openai", "--crop-llm-model", "meta/llama:free", "--report"]
+    assert "report by google/gemini-3.5-flash-lite (OpenRouter)" in web_models.get(f"/talks/{job_id}").text
+
+
+def test_unoffered_model_is_refused(web_models):
+    r = submit(web_models, url="https://example.com/t", llm="openai:gpt-6-astra")
+    assert r.status_code == 303 and "error=" in r.headers["location"]
+    assert web_models.library.list() == []
+
+
+def test_single_model_shows_no_dropdown(web):
+    assert "<select" not in web.get("/").text
+
+
+OPENROUTER = {"anthropic/claude-sonnet-5-5": ((2.0, 10.0), True), "google/gemini-3.5-flash-lite": ((0.3, 2.5), True),
+              "openai/gpt-6-luna": ((0.1, 0.5), False), "some/other-model": ((1.0, 1.0), True)}
+
+
+@pytest.fixture
+def keys(monkeypatch):
+    for name in ("ANTHROPIC_API_KEY", "OPENAI_API_KEY", "OPENAI_BASE_URL"):
+        monkeypatch.delenv(name, raising=False)
+    return monkeypatch
+
+
+def test_no_keys_no_suggestions(keys):
+    assert Catalog(openrouter=lambda: OPENROUTER).suggestions() == []
+
+
+def test_openrouter_suggestions_are_those_it_lists_as_reading_images_with_live_prices(keys):
+    keys.setenv("OPENAI_API_KEY", "k")
+    keys.setenv("OPENAI_BASE_URL", "https://openrouter.ai/api/v1")
+    catalog = Catalog(openrouter=lambda: OPENROUTER)
+    assert catalog.suggestions() == ["openai:anthropic/claude-sonnet-5-5", "openai:google/gemini-3.5-flash-lite"]
+    assert catalog.label("openai:google/gemini-3.5-flash-lite") == "google/gemini-3.5-flash-lite · $0.30 / $2.50"
+    assert catalog.label("openai:some/other-model") == "some/other-model · $1.00 / $1.00"
+    assert catalog.label("openai:unknown/model") == "unknown/model"
+
+
+def test_openrouter_unreachable_gives_no_openrouter_suggestions(keys):
+    keys.setenv("OPENAI_API_KEY", "k")
+    keys.setenv("OPENAI_BASE_URL", "https://openrouter.ai/api/v1")
+    assert Catalog(openrouter=lambda: None).suggestions() == []
+
+
+def test_claude_api_and_openai_suggestions_use_written_down_prices(keys):
+    keys.setenv("ANTHROPIC_API_KEY", "k")
+    keys.setenv("OPENAI_API_KEY", "k")
+    fetched = []
+    catalog = Catalog(openrouter=lambda: fetched.append(1))
+    assert fetched == []  # OpenRouter's list is only read when the openai backend points at it
+    suggestions = catalog.suggestions()
+    assert suggestions[0] == "anthropic:claude-sonnet-5-5" and "openai:gpt-6-luna" in suggestions
+    assert catalog.label("openai:gpt-6-luna") == "gpt-6-luna · $0.10 / $0.50"
+    assert catalog.label("anthropic:claude-haiku-5-5") == "claude-haiku-5-5 · $0.10 / $0.50"

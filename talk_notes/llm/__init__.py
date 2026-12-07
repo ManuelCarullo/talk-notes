@@ -19,8 +19,9 @@ from talk_notes.llm.codex import CodexLLM
 from talk_notes.llm.fake import FakeLLM
 from talk_notes.llm.ollama import DEFAULT_URL as DEFAULT_OLLAMA_URL
 from talk_notes.llm.ollama import OllamaLLM
+from talk_notes.llm.openai_compat import OpenAICompatLLM
 
-__all__ = ["ADAPTERS", "DEFAULT_OLLAMA_URL", "LLM", "AnthropicLLM", "ClaudeCodeLLM", "CodexLLM", "FakeLLM", "LLMError", "OllamaLLM", "make_llm"]
+__all__ = ["ADAPTERS", "DEFAULT_OLLAMA_URL", "LLM", "AnthropicLLM", "ClaudeCodeLLM", "CodexLLM", "FakeLLM", "LLMError", "OllamaLLM", "OpenAICompatLLM", "make_llm"]
 
 
 class LLM(Protocol):
@@ -31,18 +32,21 @@ class LLM(Protocol):
         ...
 
 
-# Backend name (as used by --llm) -> factory taking (model, ollama_url).
-ADAPTERS: dict[str, Callable[[str | None, str], LLM]] = {
-    "anthropic": lambda model, ollama_url: AnthropicLLM(model),
-    "claude": lambda model, ollama_url: ClaudeCodeLLM(model),
-    "codex": lambda model, ollama_url: CodexLLM(model),
-    "ollama": lambda model, ollama_url: OllamaLLM(model, ollama_url),
+# Backend name (as used by --llm) -> factory taking (model, ollama_url, openai_url).
+ADAPTERS: dict[str, Callable[[str | None, str, str | None], LLM]] = {
+    "anthropic": lambda model, ollama_url, openai_url: AnthropicLLM(model),
+    "claude": lambda model, ollama_url, openai_url: ClaudeCodeLLM(model),
+    "codex": lambda model, ollama_url, openai_url: CodexLLM(model),
+    "ollama": lambda model, ollama_url, openai_url: OllamaLLM(model, ollama_url),
+    "openai": lambda model, ollama_url, openai_url: OpenAICompatLLM(model, openai_url),
 }
 
 
-def make_llm(name: str, model: str | None = None, ollama_url: str = DEFAULT_OLLAMA_URL) -> LLM:
+def make_llm(name: str, model: str | None = None, ollama_url: str = DEFAULT_OLLAMA_URL,
+             openai_url: str | None = None) -> LLM:
+    """The backend `name`. Raises LLMError for an unknown name or a backend that is missing settings."""
     try:
         factory = ADAPTERS[name]
     except KeyError:
         raise LLMError(f"unknown LLM backend {name!r}; choose one of {', '.join(ADAPTERS)}") from None
-    return factory(model, ollama_url)
+    return factory(model, ollama_url, openai_url)

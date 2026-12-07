@@ -25,6 +25,8 @@ form.submit input[type=url], form.submit input[type=text] { display: block; widt
   font: inherit; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--fg); }
 form.submit input[type=text] { width: 5rem; }
 form.submit input[type=file] { display: block; margin-top: .3rem; }
+form.submit select { display: block; margin-top: .3rem; padding: .45rem .55rem; font: inherit; border: 1px solid var(--line);
+  border-radius: 6px; background: var(--bg); color: var(--fg); max-width: 100%; }
 .or { margin: 0; color: var(--muted); }
 fieldset { border: 1px solid var(--line); border-radius: 6px; margin: .75rem 0; }
 label.choice { display: flex; gap: .5rem; align-items: baseline; margin: .4rem 0; }
