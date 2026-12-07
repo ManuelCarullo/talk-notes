@@ -6,15 +6,22 @@ from pathlib import Path
 from PIL import Image
 
 from talk_notes.llm.base import LLMError, common_dir, is_image
+from talk_notes.util import log
 
-DEFAULT_MODEL = "claude-opus-5-5"
+# Sonnet at medium effort writes reports close to Opus's for about a third of the cost; pass
+# --llm-model claude-opus-5-5 for Opus.
+DEFAULT_MODEL = "claude-sonnet-5-5"
+EFFORT = "medium"
+# US$ per million input and output tokens, for the cost line in the log.
+PRICES = {"claude-sonnet-5-5": (2.0, 10.0), "claude-opus-5-5": (4.0, 20.0), "claude-haiku-5-5": (0.1, 0.5)}
 # Reports can be long, and thinking counts towards the limit; streaming keeps such a request
 # within the HTTP timeouts.
 MAX_TOKENS = 64000
 # The Messages API takes at most 100 images per request, and with more than 20 each must be at
-# most 2000 px a side. 1568 px is the size the API itself scales larger images down to.
+# most 2000 px a side. Slides are mostly text and stay readable at 1024 px, which costs well under
+# half the tokens of the 1568 px the API would scale them to; images are most of a report's input.
 MAX_IMAGES = 100
-MAX_IMAGE_SIDE = 1568
+MAX_IMAGE_SIDE = 1024
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
 
 
@@ -69,7 +76,7 @@ class AnthropicLLM:
             # On a refusal, `fallbacks` lets the API rerun the request on the model it recommends.
             with client.beta.messages.stream(model=self.model, max_tokens=MAX_TOKENS,
                                              messages=[{"role": "user", "content": content}],
-                                             output_config={"effort": "high"},
+                                             output_config={"effort": EFFORT},
                                              betas=[FALLBACK_BETA], fallbacks="default") as stream:
                 message = stream.get_final_message()
         except anthropic.AuthenticationError:
@@ -79,6 +86,7 @@ class AnthropicLLM:
         except anthropic.AnthropicError as e:
             raise LLMError(f"Claude API request failed: {e}") from None
 
+        _log_usage(message)
         if message.stop_reason == "refusal":
             raise LLMError("the Claude API declined to answer")
         if message.stop_reason == "max_tokens":
@@ -87,3 +95,13 @@ class AnthropicLLM:
         if not text:
             raise LLMError("the Claude API returned an empty answer")
         return text
+
+
+def _log_usage(message) -> None:
+    """Logs the tokens a request used and, for a model with a known price, what it cost."""
+    usage = message.usage
+    line = f"  Claude API: {message.model}, {usage.input_tokens:,} input and {usage.output_tokens:,} output tokens"
+    if message.model in PRICES:
+        price_in, price_out = PRICES[message.model]
+        line += f", about ${(usage.input_tokens * price_in + usage.output_tokens * price_out) / 1e6:.2f}"
+    log(line)

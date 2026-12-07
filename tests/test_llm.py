@@ -386,6 +386,13 @@ def test_anthropic_sends_files_and_downscaled_images_inline(tmp_path, anthropic_
     image = Image.open(io.BytesIO(base64.b64decode(content[2]["source"]["data"])))
     assert max(image.size) == anthropic_module.MAX_IMAGE_SIDE
     assert content[-1] == {"type": "text", "text": "Prompt."}
+    assert body["output_config"] == {"effort": anthropic_module.EFFORT}
+
+
+def test_anthropic_logs_tokens_and_cost(anthropic_stub, capsys):
+    AnthropicLLM(base_url=anthropic_stub.url).ask("Prompt.")
+    out = capsys.readouterr()
+    assert f"{anthropic_module.DEFAULT_MODEL}, 1 input and 3 output tokens, about $0.00" in out.out + out.err
 
 
 @pytest.mark.parametrize("stop_reason, message", [("refusal", "declined"), ("max_tokens", "token limit")])
