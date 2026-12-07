@@ -33,7 +33,7 @@ def apply_config(parser: argparse.ArgumentParser, path: Path) -> None:
     if not path.is_file():
         return
     try:
-        data = tomllib.loads(path.read_text())
+        data = tomllib.loads(path.read_text(encoding="utf-8"))
     except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as e:
         raise ConfigError(f"cannot read {path}: {e}") from None
     actions = {a.dest: a for a in parser._actions if a.dest not in NOT_CONFIGURABLE}

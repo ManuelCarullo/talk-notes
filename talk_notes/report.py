@@ -22,7 +22,8 @@ def _issues_url() -> str:
 
 def load_prompt(path: Path | None) -> str:
     """The writing instructions: a user file from --prompt, or the bundled default."""
-    text = path.read_text() if path else files("talk_notes").joinpath("prompts/report.md").read_text()
+    source = path or files("talk_notes").joinpath("prompts/report.md")
+    text = source.read_text(encoding="utf-8")
     return text.replace("{{ISSUES_URL}}", _issues_url())
 
 

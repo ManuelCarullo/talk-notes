@@ -16,6 +16,7 @@ def config(tmp_path, monkeypatch):
 
 def test_config_sets_defaults(config, monkeypatch):
     monkeypatch.setenv("HOME", "/home/someone")
+    monkeypatch.setenv("USERPROFILE", "/home/someone")  # expanduser reads this one on Windows
     config('out = "~/talks"\nllm = "codex"\nwhisper-model = "medium"\nslide_threshold = 16\n'
            'min-slide-duration = 8\nreport = false\nkeep-media = true\n')
     args = cli.parse_args(["talk.mp4"])

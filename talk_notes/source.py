@@ -148,7 +148,7 @@ class UrlSource:
             files = sorted(Path(tmp).glob("subs.*.json3"))
             if not files:
                 raise SourceError(f"no captions found for language '{lang}'; use --transcript whisper")
-            return parse_json3(files[0].read_text())
+            return parse_json3(files[0].read_text(encoding="utf-8"))
 
     def link(self, seconds: float) -> str | None:
         if self._extractor == "youtube" and "watch?v=" in self.url:

@@ -38,14 +38,15 @@ class TalkFolder:
         path = root / MANIFEST
         # A folder written before the manifest existed: take over its results instead of redoing them.
         self._adopting = not path.exists()
-        self._manifest = json.loads(path.read_text()) if path.exists() else {"version": VERSION, "steps": {}}
+        self._manifest = (json.loads(path.read_text(encoding="utf-8")) if path.exists()
+                          else {"version": VERSION, "steps": {}})
         self._adopted: set[str] = set()
 
     @classmethod
     def for_talk(cls, out: Path, meta: Meta, name: str | None = None, redo: set[str] = frozenset()) -> "TalkFolder":
         name = name or slugify(meta.title) + (f"-{meta.id}" if meta.id else "")
         folder = cls((out / name).resolve(), redo)
-        (folder.root / "meta.json").write_text(json.dumps(asdict(meta), indent=2))
+        (folder.root / "meta.json").write_text(json.dumps(asdict(meta), indent=2), encoding="utf-8")
         return folder
 
     # --- layout -----------------------------------------------------------------------------
@@ -120,13 +121,13 @@ class TalkFolder:
         file = FILES[step]
         if file is None:
             return entry["value"]
-        text = (self.root / file).read_text()
+        text = (self.root / file).read_text(encoding="utf-8")
         return json.loads(text) if file.endswith(".json") else text
 
     def _load_legacy(self, step: str) -> Any:
         if step == "crop":
             legacy = self.root / LEGACY_CROP
-            value = json.loads(legacy.read_text())
+            value = json.loads(legacy.read_text(encoding="utf-8"))
             legacy.unlink()
             return value
         return self._load(step, {})
@@ -138,10 +139,10 @@ class TalkFolder:
             entry["value"] = value
         else:
             path = self.root / file
-            path.write_text(json.dumps(value, indent=2) if file.endswith(".json") else value)
+            path.write_text(json.dumps(value, indent=2) if file.endswith(".json") else value, encoding="utf-8")
         self._manifest["steps"][step] = entry
         self._manifest["version"] = VERSION
-        (self.root / MANIFEST).write_text(json.dumps(self._manifest, indent=2) + "\n")
+        (self.root / MANIFEST).write_text(json.dumps(self._manifest, indent=2) + "\n", encoding="utf-8")
 
     def finish(self, keep_media: bool) -> None:
         if not keep_media:
