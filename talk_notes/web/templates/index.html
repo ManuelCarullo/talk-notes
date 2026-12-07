@@ -21,10 +21,27 @@
     </fieldset>
     {% if reports %}
     <label class="choice"><input type="checkbox" name="report" value="true">
-      Write a report: a structured summary of the talk by Claude (costs a few cents)</label>
+      Write a report: a structured summary of the talk by an AI model (costs a few cents)</label>
+    {% endif %}
+    {% macro model_select(name) %}
+      <select name="{{ name }}">
+        {% for provider, models in model_groups %}
+        <optgroup label="{{ provider }}">
+          {% for choice, label in models %}
+          <option value="{{ choice }}"{% if choice == default_model %} selected{% endif %}>{{ label }}</option>
+          {% endfor %}
+        </optgroup>
+        {% endfor %}
+      </select>
+    {% endmacro %}
+    {% if reports and settings_choices | length > 1 %}
+    <label>Report model {{ model_select("llm") }}</label>
     {% endif %}
     <details>
       <summary>More options</summary>
+      {% if settings_choices | length > 1 %}
+      <label>Model that finds the slide area in the video {{ model_select("crop_llm") }}</label>
+      {% endif %}
       <label>Spoken language (optional, e.g. <code>en</code> or <code>de</code>; detected if empty)
         <input type="text" name="language" maxlength="3" size="4" autocomplete="off">
       </label>

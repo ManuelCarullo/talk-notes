@@ -106,7 +106,13 @@ ANTHROPIC_API_KEY=... talk-notes serve --data ~/talk-notes-data   # http://127.0
 ```
 
 - `--data` (or `TALK_NOTES_DATA`) holds the talks, logs, pending uploads and a SQLite database.
-- `--llm` (or `TALK_NOTES_WEB_LLM`, default `anthropic`) is the backend for the crop and reports; `none` turns both off and hides the report option. With `openai`, set `llm-model` (and `openai-url` for a provider other than OpenAI) in `config.toml`, and pass `OPENAI_API_KEY`.
+- `--llm` (or `TALK_NOTES_WEB_LLM`, default `anthropic`) is the backend for the crop and reports; `none` turns both off and hides the report option.
+- `--models` (or `TALK_NOTES_WEB_MODELS`) offers several models in dropdowns, one for the report and one for the crop, grouped by provider. List them comma-separated as `backend:model`; the first is the default and replaces `--llm`. `openai` models go to `OPENAI_BASE_URL` with `OPENAI_API_KEY`, for example OpenRouter:
+
+  ```sh
+  TALK_NOTES_WEB_MODELS=anthropic:claude-sonnet-5-5,anthropic:claude-haiku-5-5,openai:google/gemini-3.5-flash-lite \
+  OPENAI_BASE_URL=https://openrouter.ai/api/v1 OPENAI_API_KEY=sk-or-... ANTHROPIC_API_KEY=... talk-notes serve
+  ```
 - `--max-upload-mb` (or `TALK_NOTES_MAX_UPLOAD_MB`, default 4096) limits uploads. A reverse proxy in front needs a matching body size limit.
 - Options for every talk, such as `whisper-model`, come from the usual `config.toml`.
 - There is no login: run it on a trusted network, or behind a proxy that authenticates.
