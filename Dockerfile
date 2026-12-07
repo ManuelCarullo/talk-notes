@@ -28,8 +28,10 @@ USER talknotes
 # Claude Code for the `claude` backend: signs in with a Claude subscription through
 # CLAUDE_CODE_OAUTH_TOKEN (from `claude setup-token`). Updates come with new images only.
 ARG CLAUDE_CODE_VERSION=stable
-ENV PATH=/home/talknotes/.local/bin:$PATH DISABLE_UPDATES=1 DISABLE_AUTOUPDATER=1
+ENV PATH=/home/talknotes/.local/bin:$PATH
 RUN curl -fsSL https://claude.ai/install.sh | bash -s "$CLAUDE_CODE_VERSION" && claude --version
+# Only after the install: DISABLE_UPDATES also blocks the installer's own `claude install` step.
+ENV DISABLE_UPDATES=1 DISABLE_AUTOUPDATER=1
 VOLUME /data
 EXPOSE 8000
 HEALTHCHECK --interval=30s --timeout=5s CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz')"
