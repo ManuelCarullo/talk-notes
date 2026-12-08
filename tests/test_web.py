@@ -6,7 +6,7 @@ import pytest
 from starlette.testclient import TestClient
 
 from talk_notes.web.app import Settings, create_app
-from talk_notes.web.jobs import talk_notes_command
+from talk_notes.web.jobs import talk_notes_command, video_key
 from talk_notes.web.models import Catalog
 
 # Stands in for `talk-notes`: writes a talk folder like the real one, or fails like it.
@@ -147,6 +147,47 @@ def test_queue_runs_jobs_in_order(web):
     assert "behind 1 other talk." in web.get(f"/talks/{second}").text
     web.run_next()
     assert web.library.get(first).status == "done" and web.library.get(second).status == "queued"
+
+
+def test_form_shows_all_options_with_report_and_english_by_default(web):
+    page = web.get("/").text
+    assert "<details>" not in page
+    assert 'name="report" value="true" checked' in page
+    assert 'name="language" value="en"' in page
+
+
+@pytest.mark.parametrize("url", [
+    "https://www.youtube.com/watch?v=abc123",
+    "https://youtube.com/watch?v=abc123&t=42s&list=PL1",
+    "https://m.youtube.com/watch?feature=share&v=abc123",
+    "https://youtu.be/abc123?si=xyz",
+    "https://www.youtube.com/live/abc123?si=xyz",
+    "https://www.youtube.com/shorts/abc123",
+    " https://www.youtube.com/embed/abc123 ",
+])
+def test_video_key_matches_youtube_links_by_video_id(url):
+    assert video_key(url) == "youtube:abc123"
+
+
+def test_video_key_keeps_other_links_whole():
+    assert video_key("https://vimeo.com/1?a=1") != video_key("https://vimeo.com/1?a=2")
+    assert video_key("https://www.youtube.com/watch?v=abc") != video_key("https://www.youtube.com/watch?v=abd")
+
+
+def test_same_video_with_other_parameters_opens_the_existing_talk(web):
+    first = submit(web, url="https://www.youtube.com/watch?v=abc123&t=10s").headers["location"]
+    again = submit(web, url="https://youtu.be/abc123?si=share")
+    assert again.headers["location"] == f"{first}?existing=1"
+    assert len(web.library.list()) == 1
+    assert "already in the library" in web.get(again.headers["location"]).text
+    assert "already in the library" not in web.get(first).text
+    submit(web, url="https://www.youtube.com/watch?v=other")
+    assert len(web.library.list()) == 2
+
+
+def test_pages_show_the_talk_notes_version(web):
+    from importlib.metadata import version
+    assert f"v{version('talk-notes')}" in web.get("/").text
 
 
 def test_without_llm_no_report_option_and_no_auto_crop(tmp_path):

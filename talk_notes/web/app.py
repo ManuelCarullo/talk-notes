@@ -7,6 +7,7 @@ import tempfile
 import zipfile
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
+from importlib.metadata import PackageNotFoundError, version
 from importlib.resources import files
 from pathlib import Path
 from typing import Annotated
@@ -73,11 +74,19 @@ def _inside(root: Path, rel: str) -> Path:
     return path
 
 
+def _version() -> str:
+    try:
+        return version("talk-notes")
+    except PackageNotFoundError:  # running from a source tree that was never installed
+        return "unknown"
+
+
 def create_app(settings: Settings, command=None, start_worker: bool = True) -> FastAPI:
     library = Library(settings.data)
     command = command or (lambda job: talk_notes_command(library, job, settings.llm))
     worker = Worker(library, command)
     templates = Jinja2Templates(directory=str(HERE / "templates"))
+    templates.env.globals["version"] = _version()
     md = _markdown()
 
     @asynccontextmanager
@@ -149,12 +158,14 @@ def create_app(settings: Settings, command=None, start_worker: bool = True) -> F
                 return RedirectResponse(f"/?error=The+video+is+larger+than+{settings.max_upload_mb}+MB.",
                                         status_code=303)
             library.add(job_id, name, upload=True, options=options)
+        elif existing := library.find_url(url):
+            return RedirectResponse(f"/talks/{existing.id}?existing=1", status_code=303)
         else:
             library.add(job_id, url, upload=False, options=options)
         return RedirectResponse(f"/talks/{job_id}", status_code=303)
 
     @app.get("/talks/{job_id}", response_class=HTMLResponse)
-    def talk(request: Request, job_id: str, doc: str | None = None):
+    def talk(request: Request, job_id: str, doc: str | None = None, existing: bool = False):
         job = job_or_404(job_id)
         root = library.talk_dir(job.id)
         docs = {name: label for name, label in DOCUMENTS.items() if (root / name).is_file()}
@@ -162,7 +173,7 @@ def create_app(settings: Settings, command=None, start_worker: bool = True) -> F
         if not (doc in docs or (doc == "slides" and slides)):
             doc = next(iter(docs), "slides" if slides else None)
         html = md.render((root / doc).read_text(encoding="utf-8")) if doc in docs else None
-        return page(request, "talk.html", job=job, docs=docs, doc=doc, html=html, slides=slides,
+        return page(request, "talk.html", job=job, docs=docs, doc=doc, html=html, slides=slides, existing=existing,
                     position=library.queue_position(job) if job.status == QUEUED else 0,
                     log=library.log_tail(job.id) if job.status in (RUNNING, FAILED) else "",
                     active=job.status in (QUEUED, RUNNING), can_retry=job.status == FAILED and (
