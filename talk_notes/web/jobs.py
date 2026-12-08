@@ -7,6 +7,7 @@ thread runs the jobs in order, each as a `talk-notes` subprocess writing its tal
 """
 
 import json
+import re
 import secrets
 import shutil
 import sqlite3
@@ -17,6 +18,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
 
 QUEUED, RUNNING, DONE, FAILED = "queued", "running", "done", "failed"
 
@@ -36,6 +38,28 @@ CREATE TABLE IF NOT EXISTS jobs (
 );
 CREATE INDEX IF NOT EXISTS jobs_created ON jobs (created);
 """
+
+
+YOUTUBE_HOSTS = {"youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com", "youtube-nocookie.com",
+                 "www.youtube-nocookie.com"}
+
+
+def video_key(url: str) -> str:
+    """What identifies the video behind a link, so links that differ only in extra parameters
+    (`&t=`, `&list=`, `?si=`) or form (youtu.be, /shorts/, /live/, /embed/) count as the same talk."""
+    parts = urlsplit(url.strip())
+    host = (parts.hostname or "").lower()
+    video_id = None
+    if host == "youtu.be":
+        video_id = parts.path.strip("/").split("/")[0]
+    elif host in YOUTUBE_HOSTS:
+        if parts.path == "/watch":
+            video_id = parse_qs(parts.query).get("v", [""])[0]
+        elif m := re.fullmatch(r"/(?:shorts|live|embed|v)/([^/]+)/?", parts.path):
+            video_id = m[1]
+    if video_id:
+        return f"youtube:{video_id}"
+    return url.strip()
 
 
 def _now() -> str:
@@ -120,6 +144,11 @@ class Library:
         # Every talk while there is one shared library; later, one owner's talks.
         rows = self._execute("SELECT * FROM jobs ORDER BY created DESC, rowid DESC")
         return [self._job(r) for r in rows if owner is None or r["owner"] in (None, owner)]
+
+    def find_url(self, url: str) -> Job | None:
+        """The newest talk from the same video as `url`, if there is one."""
+        key = video_key(url)
+        return next((job for job in self.list() if job.is_url and video_key(job.source) == key), None)
 
     def delete(self, job_id: str) -> None:
         self._execute("DELETE FROM jobs WHERE id = ?", (job_id,))

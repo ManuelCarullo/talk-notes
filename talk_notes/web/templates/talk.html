@@ -13,6 +13,9 @@
   {% if job.options.get("report") and job.options.get("llm") %}· report by {{ model_label(job.options["llm"]) }}{% endif %}
 </p>
 
+{% if existing %}
+<p class="notice">This video is already in the library, so it was not added again. Delete this talk to process it anew.</p>
+{% endif %}
 {% if job.status == "queued" %}
 <p class="notice">Waiting{% if position %} behind {{ position }} other talk{{ "s" if position > 1 }}{% endif %}. This page updates by itself.</p>
 {% elif job.status == "running" %}
