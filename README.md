@@ -117,6 +117,7 @@ ANTHROPIC_API_KEY=... talk-notes serve --data ~/talk-notes-data   # http://127.0
 - `--max-upload-mb` (or `TALK_NOTES_MAX_UPLOAD_MB`, default 4096) limits uploads. A reverse proxy in front needs a matching body size limit.
 - Options for every talk, such as `whisper-model`, come from the usual `config.toml`.
 - There is no login: run it on a trusted network, or behind a proxy that authenticates.
+- For agents, the library is also plain markdown. `/llms.txt` lists every finished talk (in the [llms.txt](https://llmstxt.org) format) with its channel, date and a one-line summary, and links to `/talks/<id>.md`: YAML frontmatter (title, channel, upload date, duration, source, summary, and the URLs of the report and the full transcript), then the report, or the transcript if there is no report. Point an agent that can reach the app at `/llms.txt`, e.g. `curl http://<host>/llms.txt`.
 
 The container image `ghcr.io/manuelcarullo/talk-notes` runs the web app on port 8000 with its data, the Whisper model cache and an optional `config.toml` in the volume `/data`:
 
