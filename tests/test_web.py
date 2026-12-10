@@ -337,6 +337,8 @@ def test_talks_are_served_as_markdown_for_agents(web):
 
     index = web.get("/llms.txt").text
     assert index.startswith("# Talk notes\n\n> ")
+    assert "How to use this library as an agent" in index and "Frontmatter fields:" in index
+    assert index.index("Frontmatter fields:") < index.index("## Talks")
     assert f"- [A Great Talk](/talks/{job_id}.md): Conf · 2026-11-23: It argues one thing." in index
     assert 'href="/llms.txt"' in web.get("/").text
     assert f'href="/talks/{job_id}.md"' in web.get(f"/talks/{job_id}").text

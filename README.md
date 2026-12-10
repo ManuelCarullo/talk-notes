@@ -117,13 +117,26 @@ ANTHROPIC_API_KEY=... talk-notes serve --data ~/talk-notes-data   # http://127.0
 - `--max-upload-mb` (or `TALK_NOTES_MAX_UPLOAD_MB`, default 4096) limits uploads. A reverse proxy in front needs a matching body size limit.
 - Options for every talk, such as `whisper-model`, come from the usual `config.toml`.
 - There is no login: run it on a trusted network, or behind a proxy that authenticates.
-- For agents, the library is also plain markdown. `/llms.txt` lists every finished talk (in the [llms.txt](https://llmstxt.org) format) with its channel, date and a one-line summary, and links to `/talks/<id>.md`: YAML frontmatter (title, channel, upload date, duration, source, summary, and the URLs of the report and the full transcript), then the report, or the transcript if there is no report. Point an agent that can reach the app at `/llms.txt`, e.g. `curl http://<host>/llms.txt`.
+- For agents, the library is also plain markdown. `/llms.txt` lists every finished talk (in the [llms.txt](https://llmstxt.org) format) with its channel, date and a one-line summary, and links to `/talks/<id>.md`: YAML frontmatter (title, channel, upload date, duration, source, summary, and the URLs of the report and the full transcript), then the report, or the transcript if there is no report. See [Talks as a knowledge base for agents](#talks-as-a-knowledge-base-for-agents).
 
 The container image `ghcr.io/manuelcarullo/talk-notes` runs the web app on port 8000 with its data, the Whisper model cache and an optional `config.toml` in the volume `/data`:
 
 ```sh
 docker run -p 8000:8000 -v talk-notes:/data -e ANTHROPIC_API_KEY=... ghcr.io/manuelcarullo/talk-notes
 ```
+
+### Talks as a knowledge base for agents
+
+`/llms.txt` starts with instructions for agents: how to find a talk, what the frontmatter fields mean, when to read the transcript, and to cite the talk's URL. So an agent needs only the address. Add this to a project's `AGENTS.md` or `CLAUDE.md` (or your global one), with your server's address:
+
+```markdown
+## Talk notes
+
+Notes on recorded talks (reports and transcripts) are at http://talks.example.lan/llms.txt.
+When a question touches what a talk said, start there, follow its instructions, and cite the talks you use.
+```
+
+The agent must be able to reach the server: a coding agent running on a machine in the same network (such as Claude Code, which fetches from its own machine) can; a hosted chat assistant or a cloud agent can't reach a server that is only on your LAN.
 
 ## Using the output
 
