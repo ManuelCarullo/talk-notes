@@ -109,10 +109,23 @@ def llms_txt(talks: list[tuple[Job, Path]]) -> str:
         ("> Notes on recorded talks: for each talk an LLM-written report (summary, key ideas, timestamps "
         "linking into the video) and a transcript aligned to the slides."),
         "",
-        ("Each link below is one talk as markdown: YAML frontmatter (title, channel, upload date, duration, "
-        "source URL, summary, and the URLs of the report and the full transcript), then the report, or the "
-        "transcript if the talk has no report. The transcript (`transcript` in the frontmatter) has the full "
-        "speech under each slide, with slide images."),
+        "How to use this library as an agent:",
+        "",
+        ("1. Find candidate talks in the list below by title, channel, date and summary. Links are relative "
+        "to this file's origin."),
+        ("2. Fetch a talk's `.md` link. It starts with YAML frontmatter, then the report, or the transcript "
+        "if the talk has no report (`content` says which)."),
+        ("3. For exact quotes, or detail the report leaves out, fetch the `transcript` URL from the "
+        "frontmatter: the full speech under each slide, with slide images (JPEG) you can fetch."),
+        "4. Timestamps in reports link into the source video at that moment.",
+        ("5. When you use what a talk says, cite its title and speaker with the talk's URL (`page` in the "
+        "frontmatter, or the `.md` link), and the timestamp where you have one. Reports are LLM-written "
+        "summaries; check the transcript before relying on a detail."),
+        "",
+        ("Frontmatter fields: `id`; `title`; `channel` (the uploader, often the conference); `uploaded` "
+        "(the video's upload date); `duration`; `source` (the video URL) or `uploaded_file`; `added` (when "
+        "it was added here); `summary` (one line); `content` (`report` or `transcript`); `report` and "
+        "`transcript` (URLs of the raw files); `slides` (how many); `page` (the talk's web page)."),
         "",
         "## Talks",
         "",
