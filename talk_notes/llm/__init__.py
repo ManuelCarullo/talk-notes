@@ -5,7 +5,8 @@ deliver them (an agent CLI reads them from disk, an HTTP model gets them inline)
 surfaces as `LLMError`.
 
 To add a backend, write an adapter module with a class that has a `name` attribute and an
-`ask(prompt, files)` method, then add one entry to `ADAPTERS` below.
+`ask(prompt, files)` method, then add one entry to `ADAPTERS` below. Named OpenAI-compatible
+providers (TALK_NOTES_OPENAI_PROVIDERS, see `providers.py`) are backends too: see `backends()`.
 """
 
 from collections.abc import Callable, Sequence
@@ -20,8 +21,10 @@ from talk_notes.llm.fake import FakeLLM
 from talk_notes.llm.ollama import DEFAULT_URL as DEFAULT_OLLAMA_URL
 from talk_notes.llm.ollama import OllamaLLM
 from talk_notes.llm.openai_compat import OpenAICompatLLM
+from talk_notes.llm.providers import Provider, named_providers
 
-__all__ = ["ADAPTERS", "DEFAULT_OLLAMA_URL", "LLM", "AnthropicLLM", "ClaudeCodeLLM", "CodexLLM", "FakeLLM", "LLMError", "OllamaLLM", "OpenAICompatLLM", "make_llm"]
+__all__ = ["ADAPTERS", "DEFAULT_OLLAMA_URL", "LLM", "AnthropicLLM", "ClaudeCodeLLM", "CodexLLM", "FakeLLM", "LLMError",
+           "OllamaLLM", "OpenAICompatLLM", "Provider", "backends", "is_openai_compatible", "make_llm", "providers"]
 
 
 class LLM(Protocol):
@@ -42,11 +45,27 @@ ADAPTERS: dict[str, Callable[[str | None, str, str | None], LLM]] = {
 }
 
 
+def providers() -> dict[str, Provider]:
+    """The named OpenAI-compatible providers from TALK_NOTES_OPENAI_PROVIDERS. Raises LLMError."""
+    return named_providers(set(ADAPTERS))
+
+
+def backends() -> list[str]:
+    """Every backend name `--llm` takes: the built-in ones, then the named providers. Raises LLMError."""
+    return sorted(ADAPTERS) + list(providers())
+
+
+def is_openai_compatible(name: str) -> bool:
+    """Whether the backend calls an OpenAI-compatible API, so it needs a model name."""
+    return name == "openai" or name not in ADAPTERS
+
+
 def make_llm(name: str, model: str | None = None, ollama_url: str = DEFAULT_OLLAMA_URL,
              openai_url: str | None = None) -> LLM:
     """The backend `name`. Raises LLMError for an unknown name or a backend that is missing settings."""
-    try:
-        factory = ADAPTERS[name]
-    except KeyError:
-        raise LLMError(f"unknown LLM backend {name!r}; choose one of {', '.join(ADAPTERS)}") from None
-    return factory(model, ollama_url, openai_url)
+    if name in ADAPTERS:
+        return ADAPTERS[name](model, ollama_url, openai_url)
+    named = providers()
+    if name in named:
+        return OpenAICompatLLM(model, provider=named[name])
+    raise LLMError(f"unknown LLM backend {name!r}; choose one of {', '.join(sorted(ADAPTERS) + list(named))}")

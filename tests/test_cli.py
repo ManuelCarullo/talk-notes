@@ -107,6 +107,31 @@ def test_changed_crop_redoes_crop_and_slides(two_slide_video, tmp_path, fake_bac
     assert manifest["steps"]["slides"]["params"]["crop"] is None
 
 
+def test_no_report_images_sends_only_the_transcript_and_redoes_only_the_report(two_slide_video, tmp_path,
+                                                                             fake_backends, monkeypatch):
+    spy = Spy(monkeypatch)
+    _run(two_slide_video, tmp_path)
+    _run(two_slide_video, tmp_path, "--no-report-images")
+    assert (spy.transcripts, spy.detections) == (1, 1)
+    files = fake_backends.calls[-1][1]
+    assert [f.name for f in files] == ["talk.md"]
+    manifest = json.loads((tmp_path / "my-talk" / "talk-notes.json").read_text())
+    assert manifest["steps"]["report"]["params"]["images"] is False
+
+
+def test_named_provider_is_a_backend_that_needs_a_model(monkeypatch, capsys):
+    monkeypatch.setenv("TALK_NOTES_OPENAI_PROVIDERS", "lemonade=http://station:13305/v1")
+    args = cli.parse_args(["talk.mp4", "--llm", "lemonade", "--llm-model", "Qwen3-VL"])
+    assert args.llm == "lemonade"
+    with pytest.raises(SystemExit):
+        cli.parse_args(["talk.mp4", "--llm", "lemonade"])
+    assert "--llm lemonade needs --llm-model" in capsys.readouterr().err
+    monkeypatch.setenv("TALK_NOTES_OPENAI_PROVIDERS", "claude=http://x/v1")
+    with pytest.raises(SystemExit):
+        cli.parse_args(["talk.mp4"])
+    assert "already taken" in capsys.readouterr().err
+
+
 def test_redo_report_rewrites_only_the_report(two_slide_video, tmp_path, fake_backends, monkeypatch):
     spy = Spy(monkeypatch)
     _run(two_slide_video, tmp_path)

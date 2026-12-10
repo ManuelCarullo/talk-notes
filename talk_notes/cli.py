@@ -6,7 +6,13 @@ from pathlib import Path
 from talk_notes import report
 from talk_notes.config import ConfigError, apply_config, config_path
 from talk_notes.crop import auto_crop
-from talk_notes.llm import ADAPTERS, DEFAULT_OLLAMA_URL, LLMError, make_llm
+from talk_notes.llm import (
+    DEFAULT_OLLAMA_URL,
+    LLMError,
+    backends,
+    is_openai_compatible,
+    make_llm,
+)
 from talk_notes.render import render_markdown
 from talk_notes.slides import detect_slides
 from talk_notes.source import SourceError, open_source
@@ -73,12 +79,18 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                         "for the full frame; used for change detection and the saved images, to cut away a "
                         "speaker camera or conference banner")
 
+    try:
+        llm_backends = backends()
+    except LLMError as e:
+        p.error(str(e))
     m = p.add_argument_group("LLM (used by --crop auto and the report)")
-    m.add_argument("--llm", choices=sorted(ADAPTERS), default="claude",
+    m.add_argument("--llm", choices=llm_backends, default="claude",
                    help="claude runs the Claude Code CLI, codex the Codex CLI, anthropic the Claude API (ANTHROPIC_API_KEY), "
-                        "openai any OpenAI-compatible API (OPENAI_API_KEY, --openai-url); ollama is fully local")
+                        "openai any OpenAI-compatible API (OPENAI_API_KEY, --openai-url); ollama is fully local. "
+                        "More OpenAI-compatible APIs: list them in TALK_NOTES_OPENAI_PROVIDERS as name=url,... "
+                        "and use the name, with the key in <NAME>_API_KEY")
     m.add_argument("--llm-model", help="model name for the LLM backend (default: the backend's own default)")
-    m.add_argument("--crop-llm", choices=sorted(ADAPTERS),
+    m.add_argument("--crop-llm", choices=llm_backends,
                    help="a different backend for --crop auto only, e.g. a cheaper vision model (default: --llm)")
     m.add_argument("--crop-llm-model", help="model for --crop auto (default: --llm-model if --crop-llm is the "
                                             "same backend as --llm, else that backend's own default)")
@@ -89,6 +101,9 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     r = p.add_argument_group("report")
     r.add_argument("--report", action=argparse.BooleanOptionalAction, default=True,
                    help="write report.md with the LLM")
+    r.add_argument("--report-images", action=argparse.BooleanOptionalAction, default=True,
+                   help="send the slide images to the report model along with talk.md; turn off for models "
+                        "that read only text")
     r.add_argument("--prompt", type=Path, help="Markdown file replacing the report-writing instructions "
                                               "(default: the bundled prompts/report.md)")
     try:
@@ -96,10 +111,10 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     except ConfigError as e:
         p.error(str(e))
     args = p.parse_args(argv)
-    if args.llm == "openai" and not args.llm_model:
-        p.error("--llm openai needs --llm-model (providers name their models differently)")
-    if args.crop_llm == "openai" and not crop_llm_settings(args)[1]:
-        p.error("--crop-llm openai needs --crop-llm-model (providers name their models differently)")
+    if is_openai_compatible(args.llm) and not args.llm_model:
+        p.error(f"--llm {args.llm} needs --llm-model (providers name their models differently)")
+    if args.crop_llm and is_openai_compatible(args.crop_llm) and not crop_llm_settings(args)[1]:
+        p.error(f"--crop-llm {args.crop_llm} needs --crop-llm-model (providers name their models differently)")
     return args
 
 
@@ -177,10 +192,13 @@ def run(args: argparse.Namespace) -> None:
 
     if args.report:
         prompt = report.load_prompt(args.prompt)
-        images = [folder.root / s["image"] for s in slides]
+        images = [folder.root / s["image"] for s in slides] if args.report_images else []
         params = {"talk_md": _sha256(folder.talk_md.read_bytes()),
                   "slides": _sha256(b"".join(i.read_bytes() for i in images)),
                   "prompt": _sha256(prompt.encode()), "llm": llm.name}
-        folder.cached("report", params, lambda: report.generate_report(folder.talk_md, images, llm, prompt))
+        if not args.report_images:  # only then, so reports made before the option stay valid
+            params["images"] = False
+        folder.cached("report", params, lambda: report.generate_report(folder.talk_md, images, llm, prompt,
+                                                                             text_only=not args.report_images))
 
     log(f"Done: {folder.talk_md}" + (f", {folder.report_md}" if args.report else ""))

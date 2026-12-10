@@ -5,6 +5,7 @@ import re
 import shutil
 import tempfile
 import zipfile
+from collections.abc import Callable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from importlib.metadata import PackageNotFoundError, version
@@ -48,17 +49,24 @@ DOCUMENTS = {"report.md": "Report", "talk.md": "Transcript"}
 @dataclass
 class Settings:
     data: Path
-    # The default model choice, `backend` or `backend:model`. None: no LLM, so no auto crop and no reports.
+    # The model choice, `backend` or `backend:model`, when there are no others. None: no LLM, so no auto
+    # crop and no reports.
     llm: str | None = "anthropic"
     max_upload_mb: int = 4096
-    # Model choices offered for the report and the auto crop; empty offers only `llm`.
-    models: list[str] = field(default_factory=list)
-    catalog: Catalog = field(default_factory=lambda: Catalog(openrouter=lambda: None))
+    # Model choices offered for the report and the auto crop, the first one the default: a list, or a
+    # function giving the current one (suggestions change as model lists are read). Empty offers only `llm`.
+    models: list[str] | Callable[[], list[str]] = field(default_factory=list)
+    catalog: Catalog = field(default_factory=lambda: Catalog(fetch=lambda provider: None, background=False))
 
     def choices(self) -> list[str]:
+        """The model choices for the report."""
         if self.llm is None:
             return []
-        return self.models or [self.llm]
+        return (self.models() if callable(self.models) else self.models) or [self.llm]
+
+    def crop_choices(self, choices: list[str]) -> list[str]:
+        """The choices that can find the slide area: all but those known to read only text."""
+        return [c for c in choices if self.catalog.vision(c) is not False]
 
 
 def _markdown() -> MarkdownIt:
@@ -89,7 +97,7 @@ def _version() -> str:
 
 def create_app(settings: Settings, command=None, start_worker: bool = True) -> FastAPI:
     library = Library(settings.data)
-    command = command or (lambda job: talk_notes_command(library, job, settings.llm))
+    command = command or (lambda job: talk_notes_command(library, job, next(iter(settings.choices()), None)))
     worker = Worker(library, command)
     templates = Jinja2Templates(directory=str(HERE / "templates"))
     templates.env.globals["version"] = _version()
@@ -114,10 +122,15 @@ def create_app(settings: Settings, command=None, start_worker: bool = True) -> F
         return job
 
     def page(request: Request, name: str, **context) -> HTMLResponse:
+        settings.catalog.refresh_if_due()
+        choices = settings.choices()
+        crop_choices = settings.crop_choices(choices)
         return templates.TemplateResponse(request, name, {"reports": settings.llm is not None,
-                                                          "model_groups": settings.catalog.groups(settings.choices()),
-                                                          "settings_choices": settings.choices(),
-                                                          "default_model": settings.llm,
+                                                          "model_groups": settings.catalog.groups(choices),
+                                                          "crop_groups": settings.catalog.groups(crop_choices),
+                                                          "settings_choices": choices,
+                                                          "crop_choices": crop_choices,
+                                                          "default_model": choices[0] if choices else None,
                                                           "model_label": settings.catalog.describe,
                                                           **context})
 
@@ -140,12 +153,16 @@ def create_app(settings: Settings, command=None, start_worker: bool = True) -> F
         if language and not re.fullmatch(r"[a-z]{2,3}", language):
             return RedirectResponse("/?error=Language+must+be+a+code+like+en+or+de.", status_code=303)
         choices = settings.choices()
-        if any(c and c not in choices for c in (llm, crop_llm)):
+        crop_choices = settings.crop_choices(choices)
+        if llm and llm not in choices or crop_llm and crop_llm not in crop_choices:
             return RedirectResponse("/?error=Choose+one+of+the+offered+models.", status_code=303)
         options = {"transcript": "captions" if transcript == "captions" else "whisper",
                    "report": report and settings.llm is not None, "language": language or None}
         if choices:
-            options |= {"llm": llm or settings.llm, "crop_llm": crop_llm or settings.llm}
+            llm = llm or choices[0]
+            # No model that reads images: no auto crop (None), and the report from the transcript alone.
+            options |= {"llm": llm, "crop_llm": crop_llm or next(iter(crop_choices), None),
+                        "report_images": settings.catalog.vision(llm) is not False}
 
         job_id = library.new_id()
         if has_file:
@@ -259,32 +276,39 @@ def serve(argv: list[str] | None = None) -> None:
     p.add_argument("--models", default=os.environ.get("TALK_NOTES_WEB_MODELS", ""),
                    help="comma-separated model choices offered for the report and crop, each `backend:model`, "
                         "e.g. anthropic:claude-sonnet-5-5,openai:google/gemini-3.5-flash-lite; the first is "
-                        "the default (env TALK_NOTES_WEB_MODELS; default: suggested models for the API keys set, "
-                        "else only --llm with its default model)")
+                        "the default (env TALK_NOTES_WEB_MODELS; default: suggested models for the API keys and "
+                        "providers set, else only --llm with its default model)")
     p.add_argument("--max-upload-mb", type=int, default=int(os.environ.get("TALK_NOTES_MAX_UPLOAD_MB", "4096")))
     args = p.parse_args(argv)
-    from talk_notes.llm import ADAPTERS
+    from talk_notes.llm import LLMError, backends, is_openai_compatible
 
+    try:
+        names = backends()
+    except LLMError as e:
+        p.error(str(e))
     explicit = args.llm is not None
     args.llm = args.llm or "anthropic"
-    if args.llm != "none" and args.llm not in ADAPTERS:
-        p.error(f"--llm must be one of {', '.join(sorted(ADAPTERS))} or none")
-    catalog = Catalog()
+    if args.llm != "none" and args.llm not in names:
+        p.error(f"--llm must be one of {', '.join(names)} or none")
     models = [m.strip() for m in args.models.split(",") if m.strip()] if args.llm != "none" else []
-    if not models and args.llm != "none":
-        models = catalog.suggestions()
-        if not models or explicit and not any(split_model(m)[0] == args.llm for m in models):
-            models = [args.llm, *models]
-        elif explicit:  # the chosen backend's suggestions first, so the default is one of them
-            models.sort(key=lambda m: split_model(m)[0] != args.llm)
     for choice in models:
         backend, model = split_model(choice)
-        if backend not in ADAPTERS:
-            p.error(f"--models: {choice!r} must start with one of {', '.join(sorted(ADAPTERS))}")
-        if backend == "openai" and not model:
-            p.error(f"--models: {choice!r} needs a model, e.g. openai:gpt-6-luna")
-    llm = None if args.llm == "none" else (models[0] if models else args.llm)
-    settings = Settings(args.data, llm, args.max_upload_mb, models, catalog)
+        if backend not in names:
+            p.error(f"--models: {choice!r} must start with one of {', '.join(names)}")
+        if is_openai_compatible(backend) and not model:
+            p.error(f"--models: {choice!r} needs a model, e.g. {backend}:gpt-6-luna")
+    catalog = Catalog()
+
+    def suggested() -> list[str]:
+        found = catalog.suggestions()
+        if not found or explicit and not any(split_model(m)[0] == args.llm for m in found):
+            return [args.llm, *found]
+        if explicit:  # the chosen backend's suggestions first, so the default is one of them
+            found.sort(key=lambda m: split_model(m)[0] != args.llm)
+        return found
+
+    llm = None if args.llm == "none" else args.llm
+    settings = Settings(args.data, llm, args.max_upload_mb, models or suggested, catalog)
     uvicorn.run(create_app(settings), host=args.host, port=args.port, proxy_headers=True)
 
 

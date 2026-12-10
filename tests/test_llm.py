@@ -529,6 +529,36 @@ def test_openai_rejected_key_raises_llm_error_with_the_servers_message(openai_st
         OpenAICompatLLM("m", openai_stub.url).ask("Prompt.")
 
 
+def test_named_providers_come_from_the_environment_with_their_own_keys(openai_stub, monkeypatch):
+    from talk_notes.llm import backends, providers
+
+    monkeypatch.setenv("TALK_NOTES_OPENAI_PROVIDERS", f"lemonade={openai_stub.url}/,\n  my-webui=https://ai.example/api")
+    monkeypatch.setenv("MY_WEBUI_API_KEY", "webui-key")
+    monkeypatch.setenv("LEMONADE_API_KEY", "lemon-key")
+    named = providers()
+    assert list(named) == ["lemonade", "my-webui"]
+    assert named["my-webui"].url == "https://ai.example/api" and named["my-webui"].key == "webui-key"
+    assert backends()[-2:] == ["lemonade", "my-webui"]
+    llm = make_llm("lemonade", "qwen")
+    assert llm.ask("Prompt.") == "the answer"
+    assert openai_stub.requests[0]["headers"]["authorization"] == "Bearer lemon-key"
+    assert llm.name == "OpenAI-compatible API (qwen at 127.0.0.1)"
+    openai_stub.status = 401
+    with pytest.raises(LLMError, match="LEMONADE_API_KEY"):
+        llm.ask("Prompt.")
+
+
+@pytest.mark.parametrize("value, message", [("lemonade", "name=http"), ("Lemon!=http://x", "name=http"),
+                                            ("a=ftp://x", "name=http"), ("ollama=http://x", "already taken"),
+                                            ("a=http://x,a=http://y", "already taken")])
+def test_malformed_providers_raise_llm_error(monkeypatch, value, message):
+    from talk_notes.llm import providers
+
+    monkeypatch.setenv("TALK_NOTES_OPENAI_PROVIDERS", value)
+    with pytest.raises(LLMError, match=message):
+        providers()
+
+
 def test_openai_unreachable_raises_llm_error():
     with pytest.raises(LLMError, match="cannot reach"):
         OpenAICompatLLM("m", "http://127.0.0.1:9/v1", timeout=5).ask("hi")

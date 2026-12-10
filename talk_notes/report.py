@@ -34,8 +34,20 @@ INPUT_NOTE = """
 Input: talk.md is the talk's transcript grouped by slide; the slide images it references are also
 provided. Output only the report Markdown, with no preamble or closing remarks."""
 
+# For a model that reads only text (--no-report-images).
+TEXT_ONLY_NOTE = """
 
-def generate_report(talk_md: Path, images: list[Path], llm: LLM, prompt: str) -> str:
-    """The report's Markdown, from talk.md and the slide images, following `prompt`. Raises LLMError."""
-    log(f"Writing report.md with {llm.name}")
+---
+
+Input: talk.md is the talk's transcript grouped by slide. The slide images it references are not
+provided: work from the transcript alone, and don't describe or guess what the slides show. Output
+only the report Markdown, with no preamble or closing remarks."""
+
+
+def generate_report(talk_md: Path, images: list[Path], llm: LLM, prompt: str, text_only: bool = False) -> str:
+    """The report's Markdown, from talk.md and the slide images, following `prompt`. `text_only` leaves
+    the images out, for a model that reads only text. Raises LLMError."""
+    log(f"Writing report.md with {llm.name}" + (", from the transcript only" if text_only else ""))
+    if text_only:
+        return llm.ask(prompt + TEXT_ONLY_NOTE, [talk_md]) + "\n"
     return llm.ask(prompt + INPUT_NOTE, [talk_md, *images]) + "\n"

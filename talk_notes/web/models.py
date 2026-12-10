@@ -1,19 +1,34 @@
-"""The models the web app offers: suggestions per provider, their names for people and their prices.
+"""The models the web app offers: suggestions per provider, their names for people, prices and whether
+they read images.
 
 A model choice is `backend` or `backend:model` (see `split_model`). Prices are US$ per million input
-and output tokens. OpenRouter's come from its public model list, fetched when the app starts, which
-also drops suggestions OpenRouter doesn't have or that can't read images; the others are list prices
-written down here, so check them now and then.
+and output tokens. OpenAI-compatible providers (the `openai` backend and the named ones from
+TALK_NOTES_OPENAI_PROVIDERS) are offered by what their server is:
+
+- OpenRouter: the suggestions below that its model list has and shows as reading images, with its prices.
+- OpenAI: the suggestions below, with list prices written down here (check them now and then).
+- Gemini: nothing; name its models in `--models`.
+- Any other server (Lemonade, Open WebUI, vLLM, LiteLLM, ...): every chat model its `/models` lists,
+  without prices. Whether a model reads images comes from the list where the server says so (OpenRouter's
+  `architecture`, Lemonade's `labels`, Open WebUI's `capabilities`); a model said to read only text
+  writes reports from the transcript alone and is not offered for the crop.
+
+Model lists are read when the app starts and again in the background when a page is shown, every few
+minutes (sooner after a failure), so a server that was asleep shows up once it is back.
 """
 
 import json
 import os
 import shutil
+import threading
+import time
 import urllib.request
 from collections.abc import Callable
-from urllib.parse import urlsplit
+from dataclasses import dataclass
 
+from talk_notes.llm import LLMError, Provider, providers
 from talk_notes.llm.anthropic_api import PRICES as ANTHROPIC_PRICES
+from talk_notes.llm.providers import openai_provider
 from talk_notes.util import log
 from talk_notes.web.jobs import split_model
 
@@ -31,95 +46,201 @@ SUGGESTED_OPENROUTER = ["anthropic/claude-sonnet-5-5", "google/gemini-4-hydrogen
 
 PROVIDERS = {"anthropic": "Claude API", "claude": "Claude subscription (Claude Code)", "codex": "Codex",
              "ollama": "Ollama"}
+KNOWN_HOSTS = {"openrouter": ("openrouter.ai", "OpenRouter"), "openai": ("api.openai.com", "OpenAI"),
+               "gemini": ("googleapis.com", "Gemini")}
+# Lemonade labels of models that don't chat (image generation, embeddings, speech).
+NOT_CHAT_LABELS = {"image", "edit", "embeddings", "embedding", "reranking", "audio", "transcription", "tts", "speech"}
+REFRESH_SECONDS, RETRY_SECONDS = 600, 60
 
 
-def openai_url() -> str:
-    return os.environ.get("OPENAI_BASE_URL") or "https://api.openai.com/v1"
+@dataclass(frozen=True)
+class ModelInfo:
+    price: Price | None = None
+    vision: bool | None = None  # None: the server doesn't say
 
 
-def openai_provider() -> str:
-    """What the `openai` backend is pointed at: openrouter, openai, gemini or the host."""
-    host = urlsplit(openai_url()).hostname or ""
-    for name, domain in (("openrouter", "openrouter.ai"), ("openai", "api.openai.com"), ("gemini", "googleapis.com")):
-        if host.endswith(domain):
-            return name
-    return host
+def server_kind(provider: Provider) -> str:
+    """What a provider's server is: openrouter, openai, gemini or its host."""
+    for kind, (domain, _) in KNOWN_HOSTS.items():
+        if provider.host == domain or provider.host.endswith("." + domain):
+            return kind
+    return provider.host
 
 
-def provider_label(backend: str) -> str:
-    """A backend's name for people: for `openai`, the API it is pointed at."""
-    if backend != "openai":
-        return PROVIDERS.get(backend, backend)
-    provider = openai_provider()
-    return {"openrouter": "OpenRouter", "openai": "OpenAI", "gemini": "Gemini"}.get(provider, provider or "OpenAI-compatible API")
-
-
-def fetch_openrouter_models(timeout: float = 10) -> dict[str, tuple[Price, bool]] | None:
-    """OpenRouter's models as {id: ((input, output) price, reads images)}, or None if unreachable."""
+def _model_info(m: dict) -> ModelInfo | None:
+    """A `/models` entry as ModelInfo, or None for a model that doesn't chat."""
+    vision = None
+    if isinstance(arch := m.get("architecture"), dict):  # OpenRouter
+        if "text" not in arch.get("output_modalities", ["text"]):
+            return None
+        vision = "image" in arch.get("input_modalities", [])
+    if isinstance(labels := m.get("labels"), list):  # Lemonade
+        if NOT_CHAT_LABELS & set(labels) and not {"chat", "vision"} & set(labels):
+            return None
+        vision = "vision" in labels
+    caps = ((m.get("info") or {}).get("meta") or {}).get("capabilities")  # Open WebUI
+    if isinstance(caps, dict) and isinstance(caps.get("vision"), bool):
+        vision = caps["vision"]
+    price = None
     try:
-        with urllib.request.urlopen(f"{openai_url().rstrip('/')}/models", timeout=timeout) as resp:
+        price = (float(m["pricing"]["prompt"]) * 1e6, float(m["pricing"]["completion"]) * 1e6)
+    except (KeyError, TypeError, ValueError):
+        pass
+    return ModelInfo(price, vision)
+
+
+def fetch_models(provider: Provider, timeout: float = 10) -> dict[str, ModelInfo] | None:
+    """The chat models a provider's `/models` lists, or None if it can't be read."""
+    headers = {"Authorization": f"Bearer {provider.key}"} if provider.key else {}
+    try:
+        with urllib.request.urlopen(urllib.request.Request(f"{provider.url}/models", headers=headers),
+                                    timeout=timeout) as resp:
             data = json.loads(resp.read())["data"]
-    except (OSError, ValueError, KeyError) as e:
-        log(f"Cannot read OpenRouter's model list, so no OpenRouter suggestions or prices: {e}")
+        models = {}
+        for m in data:
+            if isinstance(m, dict) and isinstance(m.get("id"), str) and (info := _model_info(m)) is not None:
+                models[m["id"]] = info
+        return models
+    except (OSError, ValueError, KeyError, TypeError) as e:
+        log(f"Cannot read the model list of {provider.name} ({provider.url}): {e}")
         return None
-    models = {}
-    for m in data:
-        try:
-            price = (float(m["pricing"]["prompt"]) * 1e6, float(m["pricing"]["completion"]) * 1e6)
-        except (KeyError, TypeError, ValueError):
-            continue
-        models[m["id"]] = (price, "image" in (m.get("architecture") or {}).get("input_modalities", []))
-    return models
+
+
+def configured_providers() -> list[Provider]:
+    """The OpenAI-compatible providers set up in the environment: `openai` when OPENAI_API_KEY or
+    OPENAI_BASE_URL is set, then the named ones. A malformed TALK_NOTES_OPENAI_PROVIDERS is logged."""
+    found = [openai_provider()] if os.environ.get("OPENAI_API_KEY") or os.environ.get("OPENAI_BASE_URL") else []
+    try:
+        found += list(providers().values())
+    except LLMError as e:
+        log(str(e))
+    return found
 
 
 class Catalog:
-    """Model suggestions and prices for the providers this server has keys for."""
+    """Model suggestions, prices and image support for the providers this server has keys or URLs for.
 
-    def __init__(self, openrouter: Callable[[], dict | None] = fetch_openrouter_models):
-        self.openrouter = openrouter() if os.environ.get("OPENAI_API_KEY") and openai_provider() == "openrouter" \
-            else None
+    `fetch(provider)` reads a provider's model list (None when unreachable); `background` refreshes the
+    lists in a thread when they are old, else they are read once, here.
+    """
+
+    def __init__(self, fetch: Callable[[Provider], dict[str, ModelInfo] | None] = fetch_models,
+                 background: bool = True):
+        self.fetch = fetch
+        self.background = background
+        self.providers = {p.name: p for p in configured_providers()}
+        self._listed: dict[str, dict[str, ModelInfo]] = {}  # last list read from each provider
+        self._due: dict[str, float] = {}
+        self._lock = threading.Lock()
+        self._refreshing = False
+        self._refresh(list(self._fetchable()))
+
+    def _fetchable(self) -> list[Provider]:
+        return [p for p in self.providers.values() if server_kind(p) not in ("openai", "gemini")]
+
+    def _refresh(self, due: list[Provider]) -> None:
+        for p in due:
+            models = self.fetch(p)
+            with self._lock:
+                if models is not None:
+                    self._listed[p.name] = models
+                self._due[p.name] = time.monotonic() + (REFRESH_SECONDS if models is not None else RETRY_SECONDS)
+
+    def refresh_if_due(self) -> None:
+        """Re-read old model lists in a background thread; the page shows what is known now."""
+        if not self.background:
+            return
+        with self._lock:
+            due = [p for p in self._fetchable() if time.monotonic() >= self._due.get(p.name, 0)]
+            if not due or self._refreshing:
+                return
+            self._refreshing = True
+
+        def run():
+            try:
+                self._refresh(due)
+            finally:
+                self._refreshing = False
+
+        threading.Thread(target=run, daemon=True, name="talk-notes-models").start()
+
+    def _info(self, backend: str, model: str | None) -> ModelInfo | None:
+        provider = self.providers.get(backend)
+        if provider is None or not model:
+            return None
+        if server_kind(provider) == "openai":
+            return ModelInfo(OPENAI_PRICES.get(model), True if model in OPENAI_PRICES else None)
+        with self._lock:
+            return self._listed.get(backend, {}).get(model)
 
     def suggestions(self) -> list[str]:
         """Suggested choices: Claude Code models with CLAUDE_CODE_OAUTH_TOKEN and the `claude` CLI (a
-        subscription, so first), Claude API models with ANTHROPIC_API_KEY, OpenAI's or OpenRouter's
-        with OPENAI_API_KEY. OpenRouter suggestions it doesn't list as reading images are left out."""
+        subscription, so first), Claude API models with ANTHROPIC_API_KEY, then each OpenAI-compatible
+        provider's (see the module docstring)."""
         choices = []
         if os.environ.get("CLAUDE_CODE_OAUTH_TOKEN") and shutil.which("claude"):
             choices += [f"claude:{m}" for m in SUGGESTED_CLAUDE_CODE]
         if os.environ.get("ANTHROPIC_API_KEY"):
             choices += [f"anthropic:{m}" for m in SUGGESTED_ANTHROPIC]
-        if os.environ.get("OPENAI_API_KEY"):
-            if openai_provider() == "openai":
-                choices += [f"openai:{m}" for m in SUGGESTED_OPENAI]
-            elif self.openrouter is not None:
-                choices += [f"openai:{m}" for m in SUGGESTED_OPENROUTER if self.openrouter.get(m, (None, False))[1]]
+        for name, provider in self.providers.items():
+            kind = server_kind(provider)
+            if kind == "gemini" or kind in ("openai", "openrouter") and not provider.key:
+                continue
+            if kind == "openai":
+                choices += [f"{name}:{m}" for m in SUGGESTED_OPENAI]
+                continue
+            with self._lock:
+                listed = dict(self._listed.get(name, {}))
+            if kind == "openrouter":
+                choices += [f"{name}:{m}" for m in SUGGESTED_OPENROUTER if m in listed and listed[m].vision]
+            else:
+                choices += [f"{name}:{m}" for m in sorted(listed, key=str.lower)]
         return choices
 
     def price(self, choice: str) -> Price | None:
         backend, model = split_model(choice)
         if backend == "anthropic":
             return ANTHROPIC_PRICES.get(model or "claude-sonnet-5-5")
-        if backend == "openai" and model:
-            if self.openrouter is not None:
-                return self.openrouter.get(model, (None, False))[0]
-            if openai_provider() == "openai":
-                return OPENAI_PRICES.get(model)
-        return None
+        info = self._info(backend, model)
+        return info.price if info else None
+
+    def vision(self, choice: str) -> bool | None:
+        """Whether the choice's model reads images: True, False, or None when nobody says."""
+        backend, model = split_model(choice)
+        if backend in ("anthropic", "claude", "codex"):
+            return True
+        info = self._info(backend, model)
+        return info.vision if info else None
 
     def label(self, choice: str) -> str:
-        """The choice's model and, where known, its price: `gpt-6-luna · $0.10 / $0.50`."""
+        """The choice's model and what is known about it: `gpt-6-luna · $0.10 / $0.50`, `qwen3 · text only`."""
         backend, model = split_model(choice)
-        model = model or "default model"
+        parts = [model or "default model"]
         if backend == "claude":
-            return f"{model} · subscription"
-        price = self.price(choice)
-        return f"{model} · ${price[0]:.2f} / ${price[1]:.2f}" if price else model
+            parts.append("subscription")
+        elif price := self.price(choice):
+            parts.append(f"${price[0]:.2f} / ${price[1]:.2f}")
+        if self.vision(choice) is False:
+            parts.append("text only")
+        return " · ".join(parts)
+
+    def provider_label(self, backend: str) -> str:
+        """A backend's name for people: for an OpenAI-compatible one, the API it is pointed at."""
+        if backend in PROVIDERS:
+            return PROVIDERS[backend]
+        provider = self.providers.get(backend) or (openai_provider() if backend == "openai" else None)
+        if provider is None:
+            return backend
+        if backend != "openai":
+            return provider.name
+        kind = server_kind(provider)
+        return KNOWN_HOSTS[kind][1] if kind in KNOWN_HOSTS else kind or "OpenAI-compatible API"
 
     def groups(self, choices: list[str]) -> list[tuple[str, list[tuple[str, str]]]]:
         """The choices as (provider, [(choice, label)]) in their order, for <optgroup>s."""
         groups: dict[str, list[tuple[str, str]]] = {}
         for choice in choices:
-            groups.setdefault(provider_label(split_model(choice)[0]), []).append((choice, self.label(choice)))
+            groups.setdefault(self.provider_label(split_model(choice)[0]), []).append((choice, self.label(choice)))
         return list(groups.items())
 
     def describe(self, choice: str | None) -> str | None:
@@ -127,4 +248,4 @@ class Catalog:
         if not choice:
             return None
         backend, model = split_model(choice)
-        return f"{model or 'default model'} ({provider_label(backend)})"
+        return f"{model or 'default model'} ({self.provider_label(backend)})"
