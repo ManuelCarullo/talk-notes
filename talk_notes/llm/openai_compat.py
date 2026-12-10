@@ -85,7 +85,8 @@ class OpenAICompatLLM:
             raise LLMError(f"{self.host} returned no answer: {json.dumps(data)[:300]}") from None
         reason = choice.get("finish_reason")
         if reason == "length":
-            raise LLMError(f"{self.model} hit its output limit before finishing its answer")
+            # On a local server the output limit is usually what the context window has left.
+            raise ContextLengthError(f"{self.model} hit its output limit before finishing its answer")
         if reason == "content_filter":
             raise LLMError(f"{self.model} declined to answer (content filter)")
         text = choice.get("message", {}).get("content") or ""
