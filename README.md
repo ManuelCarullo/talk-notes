@@ -71,6 +71,8 @@ A frame is sampled every `--slide-interval` seconds and perceptually hashed; a n
 
 With a model that reads only text, add `--no-report-images`: the report is then written from `talk.md` alone, without the slide images (and so without what only the slides show). `--crop auto` always needs a model that reads images; give it one with `--crop-llm`, or use `--crop none`.
 
+If a talk's slides don't fit the model's context window (a local model limited to 32k tokens, say), the report is retried with the slides at 768 and then 512 px, and finally from the transcript alone; the log says which.
+
 `--prompt my-prompt.md` replaces the default instructions ([`talk_notes/prompts/report.md`](https://github.com/ManuelCarullo/talk-notes/blob/main/talk_notes/prompts/report.md)); `{{ISSUES_URL}}` in it expands to this repo's issues page. `--no-report` skips the report.
 
 ### LLM backends

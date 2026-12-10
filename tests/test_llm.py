@@ -427,6 +427,7 @@ class _OpenAIStub:
     def __init__(self):
         self.requests: list[dict] = []
         self.answer, self.finish_reason, self.status, self.usage = "the answer", "stop", 200, None
+        self.error = "Incorrect API key provided"
         stub = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -435,7 +436,7 @@ class _OpenAIStub:
                 stub.requests.append({"path": self.path, "headers": {k.lower(): v for k, v in self.headers.items()},
                                       "body": body})
                 if stub.status != 200:
-                    data = {"error": {"message": "Incorrect API key provided", "type": "invalid_request_error"}}
+                    data = {"error": {"message": stub.error, "type": "invalid_request_error"}}
                 else:
                     data = {"model": body["model"], "choices": [{"index": 0, "finish_reason": stub.finish_reason,
                             "message": {"role": "assistant", "content": stub.answer}}]}
@@ -526,6 +527,15 @@ def test_openai_unfinished_answer_raises_llm_error(openai_stub, finish_reason, a
 def test_openai_rejected_key_raises_llm_error_with_the_servers_message(openai_stub):
     openai_stub.status = 401
     with pytest.raises(LLMError, match="OPENAI_API_KEY.*Incorrect API key provided"):
+        OpenAICompatLLM("m", openai_stub.url).ask("Prompt.")
+
+
+def test_openai_request_too_large_for_the_context_raises_context_length_error(openai_stub):
+    from talk_notes.llm import ContextLengthError
+
+    openai_stub.status = 400
+    openai_stub.error = "request (53303 tokens) exceeds the available context size (32768 tokens), try increasing it"
+    with pytest.raises(ContextLengthError, match="53303"):
         OpenAICompatLLM("m", openai_stub.url).ask("Prompt.")
 
 
