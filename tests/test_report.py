@@ -29,6 +29,15 @@ def test_sends_talk_and_slides_and_returns_the_answer(talk):
     assert prompt.rstrip().endswith("no preamble or closing remarks.")
 
 
+def test_text_only_report_sends_only_the_transcript_and_says_so(talk):
+    talk_md, images = talk
+    llm = FakeLLM(["# Report"])
+    generate_report(talk_md, images, llm, "Write.", text_only=True)
+    prompt, files = llm.calls[0]
+    assert files == [talk_md]
+    assert "are not\nprovided: work from the transcript alone" in prompt
+
+
 def test_custom_prompt_replaces_the_instructions(tmp_path):
     custom = tmp_path / "prompt.md"
     custom.write_text("Write a haiku. Bugs go to {{ISSUES_URL}}")

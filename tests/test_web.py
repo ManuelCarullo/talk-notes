@@ -8,7 +8,7 @@ from starlette.testclient import TestClient
 
 from talk_notes.web.app import Settings, create_app
 from talk_notes.web.jobs import talk_notes_command, video_key
-from talk_notes.web.models import Catalog
+from talk_notes.web.models import Catalog, ModelInfo
 
 # Stands in for `talk-notes`: writes a talk folder like the real one, or fails like it.
 FAKE_TALK_NOTES = r"""
@@ -254,43 +254,56 @@ def test_single_model_shows_no_dropdown(web):
     assert "<select" not in web.get("/").text
 
 
-OPENROUTER = {"anthropic/claude-sonnet-5-5": ((2.0, 10.0), True), "google/gemini-3.5-flash-lite": ((0.3, 2.5), True),
-              "openai/gpt-6-luna": ((0.1, 0.5), False), "some/other-model": ((1.0, 1.0), True)}
+OPENROUTER = {"anthropic/claude-sonnet-5-5": ModelInfo((2.0, 10.0), True),
+              "google/gemini-3.5-flash-lite": ModelInfo((0.3, 2.5), True),
+              "openai/gpt-6-luna": ModelInfo((0.1, 0.5), False), "some/other-model": ModelInfo((1.0, 1.0), True)}
+LEMONADE = {"Qwen3-VL-30B": ModelInfo(None, True), "Qwen3-8B": ModelInfo(None, False), "mystery": ModelInfo()}
+
+
+def lists(**by_name):
+    """A `fetch` for Catalog: the model lists by provider name, recording what was fetched."""
+    def fetch(provider):
+        fetch.seen.append(provider.name)
+        return by_name.get(provider.name)
+    fetch.seen = []
+    return fetch
 
 
 @pytest.fixture
 def keys(monkeypatch):
-    for name in ("ANTHROPIC_API_KEY", "OPENAI_API_KEY", "OPENAI_BASE_URL", "CLAUDE_CODE_OAUTH_TOKEN"):
+    for name in ("ANTHROPIC_API_KEY", "OPENAI_API_KEY", "OPENAI_BASE_URL", "CLAUDE_CODE_OAUTH_TOKEN",
+                 "TALK_NOTES_OPENAI_PROVIDERS", "LEMONADE_API_KEY", "OPENROUTER_API_KEY"):
         monkeypatch.delenv(name, raising=False)
     return monkeypatch
 
 
 def test_no_keys_no_suggestions(keys):
-    assert Catalog(openrouter=lambda: OPENROUTER).suggestions() == []
+    assert Catalog(fetch=lists(openai=OPENROUTER)).suggestions() == []
 
 
 def test_openrouter_suggestions_are_those_it_lists_as_reading_images_with_live_prices(keys):
     keys.setenv("OPENAI_API_KEY", "k")
     keys.setenv("OPENAI_BASE_URL", "https://openrouter.ai/api/v1")
-    catalog = Catalog(openrouter=lambda: OPENROUTER)
+    catalog = Catalog(fetch=lists(openai=OPENROUTER), background=False)
     assert catalog.suggestions() == ["openai:anthropic/claude-sonnet-5-5", "openai:google/gemini-3.5-flash-lite"]
     assert catalog.label("openai:google/gemini-3.5-flash-lite") == "google/gemini-3.5-flash-lite · $0.30 / $2.50"
     assert catalog.label("openai:some/other-model") == "some/other-model · $1.00 / $1.00"
     assert catalog.label("openai:unknown/model") == "unknown/model"
+    assert catalog.label("openai:openai/gpt-6-luna") == "openai/gpt-6-luna · $0.10 / $0.50 · text only"
 
 
 def test_openrouter_unreachable_gives_no_openrouter_suggestions(keys):
     keys.setenv("OPENAI_API_KEY", "k")
     keys.setenv("OPENAI_BASE_URL", "https://openrouter.ai/api/v1")
-    assert Catalog(openrouter=lambda: None).suggestions() == []
+    assert Catalog(fetch=lists(), background=False).suggestions() == []
 
 
 def test_claude_api_and_openai_suggestions_use_written_down_prices(keys):
     keys.setenv("ANTHROPIC_API_KEY", "k")
     keys.setenv("OPENAI_API_KEY", "k")
-    fetched = []
-    catalog = Catalog(openrouter=lambda: fetched.append(1))
-    assert fetched == []  # OpenRouter's list is only read when the openai backend points at it
+    fetch = lists()
+    catalog = Catalog(fetch=fetch, background=False)
+    assert fetch.seen == []  # OpenAI's own list is not read: its suggestions are written down
     suggestions = catalog.suggestions()
     assert suggestions[0] == "anthropic:claude-sonnet-5-5" and "openai:gpt-6-luna" in suggestions
     assert catalog.label("openai:gpt-6-luna") == "gpt-6-luna · $0.10 / $0.50"
@@ -303,14 +316,136 @@ def test_claude_subscription_models_come_first_when_the_cli_and_token_are_there(
     keys.setenv("ANTHROPIC_API_KEY", "k")
     keys.setenv("CLAUDE_CODE_OAUTH_TOKEN", "t")
     keys.setattr(models.shutil, "which", lambda name: None)
-    assert not any(c.startswith("claude:") for c in Catalog(openrouter=lambda: None).suggestions())  # no CLI
+    assert not any(c.startswith("claude:") for c in Catalog(fetch=lists()).suggestions())  # no CLI
     keys.setattr(models.shutil, "which", lambda name: f"/usr/bin/{name}")
-    catalog = Catalog(openrouter=lambda: None)
+    catalog = Catalog(fetch=lists(), background=False)
     suggestions = catalog.suggestions()
     assert suggestions[:3] == ["claude:sonnet", "claude:opus", "claude:haiku"]
     assert suggestions[3] == "anthropic:claude-sonnet-5-5"
     assert catalog.label("claude:sonnet") == "sonnet · subscription"
     assert catalog.groups(["claude:sonnet"])[0][0] == "Claude subscription (Claude Code)"
+
+
+def test_named_providers_offer_every_listed_model_side_by_side(keys):
+    keys.setenv("TALK_NOTES_OPENAI_PROVIDERS", "lemonade=http://station:13305/v1, openrouter=https://openrouter.ai/api/v1")
+    keys.setenv("OPENROUTER_API_KEY", "k")
+    keys.setenv("OPENAI_BASE_URL", "http://vllm.local:8000/v1")
+    catalog = Catalog(fetch=lists(lemonade=LEMONADE, openrouter=OPENROUTER, openai={"llava": ModelInfo()}),
+                      background=False)
+    assert catalog.suggestions() == ["openai:llava", "lemonade:mystery", "lemonade:Qwen3-8B", "lemonade:Qwen3-VL-30B",
+                                     "openrouter:anthropic/claude-sonnet-5-5",
+                                     "openrouter:google/gemini-3.5-flash-lite"]
+    groups = dict(catalog.groups(catalog.suggestions()))
+    assert list(groups) == ["vllm.local", "lemonade", "openrouter"]
+    assert ("lemonade:Qwen3-8B", "Qwen3-8B · text only") in groups["lemonade"]
+    assert ("lemonade:Qwen3-VL-30B", "Qwen3-VL-30B") in groups["lemonade"]
+    assert catalog.vision("lemonade:Qwen3-8B") is False and catalog.vision("lemonade:mystery") is None
+    assert catalog.describe("lemonade:Qwen3-8B") == "Qwen3-8B (lemonade)"
+
+
+def test_a_provider_that_was_down_shows_up_once_it_answers(keys):
+    from talk_notes.web import models
+
+    keys.setenv("TALK_NOTES_OPENAI_PROVIDERS", "lemonade=http://station:13305/v1")
+    answers = [None, LEMONADE]
+    catalog = Catalog(fetch=lambda provider: answers.pop(0), background=False)
+    assert catalog.suggestions() == []
+    keys.setattr(models, "RETRY_SECONDS", 0)
+    catalog._refresh(catalog._fetchable())
+    assert "lemonade:Qwen3-VL-30B" in catalog.suggestions()
+
+
+@pytest.mark.parametrize("entry, info", [
+    ({"id": "a", "architecture": {"input_modalities": ["text", "image"], "output_modalities": ["text"]},
+      "pricing": {"prompt": "0.000001", "completion": "0.000002"}}, ModelInfo((1.0, 2.0), True)),
+    ({"id": "a", "architecture": {"input_modalities": ["text"], "output_modalities": ["image"]}}, None),
+    ({"id": "a", "labels": ["chat", "tool-calling", "vision"]}, ModelInfo(None, True)),
+    ({"id": "a", "labels": ["chat", "tool-calling"]}, ModelInfo(None, False)),
+    ({"id": "a", "labels": ["image", "edit"]}, None),
+    ({"id": "a", "labels": ["embeddings"]}, None),
+    ({"id": "a", "info": {"meta": {"capabilities": {"vision": False}}}}, ModelInfo(None, False)),
+    ({"id": "a", "info": None}, ModelInfo()),
+    ({"id": "a", "object": "model"}, ModelInfo()),
+])
+def test_model_lists_say_what_reads_images_in_each_servers_way(entry, info):
+    from talk_notes.web.models import _model_info
+
+    assert _model_info(entry) == info
+
+
+def test_fetch_models_sends_the_key_and_skips_models_that_dont_chat(keys):
+    import threading
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+
+    from talk_notes.llm import Provider
+    from talk_notes.web.models import fetch_models
+
+    seen = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            seen.append((self.path, self.headers.get("Authorization")))
+            raw = json.dumps({"data": [{"id": "chat", "labels": ["chat"]}, {"id": "sdxl", "labels": ["image"]}]})
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(raw.encode())
+
+        def log_message(self, *args):
+            pass
+
+    server = HTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    keys.setenv("LEMONADE_API_KEY", "secret")
+    try:
+        url = f"http://127.0.0.1:{server.server_port}/v1"
+        assert fetch_models(Provider("lemonade", url, "LEMONADE_API_KEY")) == {"chat": ModelInfo(None, False)}
+        assert seen == [("/v1/models", "Bearer secret")]
+    finally:
+        server.shutdown()
+    assert fetch_models(Provider("x", "http://127.0.0.1:9/v1", "X_API_KEY"), timeout=2) is None
+
+
+@pytest.fixture
+def web_local(tmp_path, keys):
+    """A server with a cloud model and a local provider that has a vision and a text-only model."""
+    keys.setenv("TALK_NOTES_OPENAI_PROVIDERS", "lemonade=http://station:13305/v1")
+    keys.setenv("ANTHROPIC_API_KEY", "k")
+    catalog = Catalog(fetch=lists(lemonade={"vl": ModelInfo(None, True), "text": ModelInfo(None, False)}),
+                      background=False)
+    app = create_app(Settings(tmp_path / "data", "anthropic", models=catalog.suggestions, catalog=catalog),
+                     start_worker=False)
+    with TestClient(app) as client:
+        client.library = app.state.library
+        yield client
+
+
+def test_text_only_models_write_reports_but_dont_find_the_slide_area(web_local):
+    page = web_local.get("/").text
+    report_select, crop_select = page.split('<select name="crop_llm">')
+    assert 'value="lemonade:text"' in report_select and 'value="lemonade:text"' not in crop_select
+    assert 'value="lemonade:vl"' in crop_select and "text · text only" in report_select
+
+    r = submit(web_local, url="https://example.com/t", report="true", llm="lemonade:text", crop_llm="lemonade:text")
+    assert "error=" in r.headers["location"]
+    r = submit(web_local, url="https://example.com/t", report="true", llm="lemonade:text", crop_llm="lemonade:vl")
+    job = web_local.library.get(r.headers["location"].rsplit("/", 1)[1])
+    cmd = talk_notes_command(web_local.library, job, "anthropic")
+    assert cmd[-10:] == ["--llm", "lemonade", "--llm-model", "text", "--crop-llm", "lemonade", "--crop-llm-model",
+                         "vl", "--no-report-images", "--report"]
+
+
+def test_without_a_model_that_reads_images_there_is_no_auto_crop(tmp_path, keys):
+    keys.setenv("TALK_NOTES_OPENAI_PROVIDERS", "lemonade=http://station:13305/v1")
+    catalog = Catalog(fetch=lists(lemonade={"text": ModelInfo(None, False)}), background=False)
+    app = create_app(Settings(tmp_path / "data", "lemonade", models=catalog.suggestions, catalog=catalog),
+                     start_worker=False)
+    with TestClient(app) as client:
+        assert '<select name="crop_llm">' not in client.get("/").text
+        client.post("/talks", data={"url": "https://example.com/v", "report": "true"})
+        (job,) = app.state.library.list()
+        cmd = talk_notes_command(app.state.library, job, "lemonade:text")
+        assert cmd[-8:] == ["--llm", "lemonade", "--llm-model", "text", "--crop", "none", "--no-report-images",
+                            "--report"]
 
 
 def test_talks_are_served_as_markdown_for_agents(web):

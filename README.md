@@ -69,6 +69,8 @@ A frame is sampled every `--slide-interval` seconds and perceptually hashed; a n
 
 `report.md` classifies the talk (problem-solving story, argument, tutorial, catalogue, product demo or mixed) and follows that type's outline. Each point is labelled **Problem**, **Cause**, **Evidence**, **Solution**, **Recommendation**, **Opinion** or **Caveat**, and anything the model added is marked *(inferred)*. It ends with the slides' code verbatim, **For coding agents** rules (When / Do / Why) and references.
 
+With a model that reads only text, add `--no-report-images`: the report is then written from `talk.md` alone, without the slide images (and so without what only the slides show). `--crop auto` always needs a model that reads images; give it one with `--crop-llm`, or use `--crop none`.
+
 `--prompt my-prompt.md` replaces the default instructions ([`talk_notes/prompts/report.md`](https://github.com/ManuelCarullo/talk-notes/blob/main/talk_notes/prompts/report.md)); `{{ISSUES_URL}}` in it expands to this repo's issues page. `--no-report` skips the report.
 
 ### LLM backends
@@ -84,12 +86,19 @@ Without them the crop uses `--llm`, and `--llm-model` too if the backend is the 
 - `claude` (default): runs the Claude Code CLI (`claude -p`) read-only in the output folder.
 - `codex`: runs the Codex CLI (`codex exec`) in a read-only sandbox in the output folder, using your Codex login and default model.
 - `anthropic`: calls the Claude API with an API key from `ANTHROPIC_API_KEY` (install `talk-notes[anthropic]`; model `claude-sonnet-5-5` at medium effort, slides sent at 1024 px; `--llm-model claude-opus-5-5` for Opus, at about twice the cost; the log shows each request's tokens and cost). Pay-per-use instead of a personal Claude login, so it suits a shared server.
-- `openai`: calls any OpenAI-compatible Chat Completions API, so one backend covers OpenAI, OpenRouter, Gemini, Mistral and local servers such as vLLM. The model must read images; set it with `--llm-model` (there is no default). The base URL comes from `--openai-url`, else `OPENAI_BASE_URL`, else OpenAI's, and the key from `OPENAI_API_KEY`. Slides go at 1024 px, and the log shows each request's tokens (and its cost where the server reports it, as OpenRouter does). For example:
+- `openai`: calls any OpenAI-compatible Chat Completions API, so one backend covers OpenAI, OpenRouter, Gemini, Mistral and local servers such as vLLM. The model should read images (see `--no-report-images` below for one that doesn't); set it with `--llm-model` (there is no default). The base URL comes from `--openai-url`, else `OPENAI_BASE_URL`, else OpenAI's, and the key from `OPENAI_API_KEY`. Slides go at 1024 px, and the log shows each request's tokens (and its cost where the server reports it, as OpenRouter does). For example:
 
   ```sh
   OPENAI_API_KEY=sk-... talk-notes talk.mp4 --llm openai --llm-model gpt-6-luna
   OPENAI_API_KEY=sk-or-... talk-notes talk.mp4 --llm openai --openai-url https://openrouter.ai/api/v1 --llm-model google/gemini-3.5-flash-lite
   OPENAI_API_KEY=<Gemini key> talk-notes talk.mp4 --llm openai --openai-url https://generativelanguage.googleapis.com/v1beta/openai --llm-model gemini-3.5-flash-lite
+  ```
+- More OpenAI-compatible providers, side by side: list them in `TALK_NOTES_OPENAI_PROVIDERS` as comma-separated `name=base URL`, and each name becomes a backend of its own, with its key in `<NAME>_API_KEY` (sent only if set; `my-server` reads `MY_SERVER_API_KEY`). Names are lowercase letters, digits, `-` and `_`, and can't be a built-in backend's. For example a local [Lemonade](https://lemonade-server.ai) server, an [Open WebUI](https://openwebui.com) (its API is at `/api`, with a key from Settings > Account) and OpenRouter:
+
+  ```sh
+  export TALK_NOTES_OPENAI_PROVIDERS="lemonade=http://localhost:13305/v1,webui=https://webui.example/api,openrouter=https://openrouter.ai/api/v1"
+  export WEBUI_API_KEY=sk-... OPENROUTER_API_KEY=sk-or-...
+  talk-notes talk.mp4 --llm openrouter --llm-model google/gemini-3.5-flash-lite --crop-llm lemonade --crop-llm-model Qwen3-VL-8B-Instruct-GGUF
   ```
 - `ollama`: uses a local Ollama server (`--ollama-url`, default `http://localhost:11434`; model `qwen3-vl:8b-instruct`). Start it with `OLLAMA_FLASH_ATTENTION=1 OLLAMA_KV_CACHE_TYPE=q8_0 ollama serve` to fit more of the model on the GPU.
 
@@ -107,8 +116,13 @@ ANTHROPIC_API_KEY=... talk-notes serve --data ~/talk-notes-data   # http://127.0
 
 - `--data` (or `TALK_NOTES_DATA`) holds the talks, logs, pending uploads and a SQLite database.
 - `--llm` (or `TALK_NOTES_WEB_LLM`, default `anthropic`) is the backend for the crop and reports; `none` turns both off and hides the report option.
-- The form offers the models in dropdowns, one for the report and one for the crop, grouped by provider with their price per million input and output tokens. By default these are suggested models for the keys set: Claude Code models (`sonnet`, `opus`, `haiku`) with `CLAUDE_CODE_OAUTH_TOKEN`, a one-year token for your Claude subscription from `claude setup-token` (listed first, since they cost nothing extra; the container image includes Claude Code, and the token is for your own use, so don't use it on a server others submit talks to), Claude API models with `ANTHROPIC_API_KEY`, and OpenAI or OpenRouter models with `OPENAI_API_KEY` (OpenRouter when `OPENAI_BASE_URL` points at it). OpenRouter's prices come from its model list when the app starts, and suggestions it doesn't list as reading images are left out. Other prices are list prices in `talk_notes/web/models.py`.
-- `--models` (or `TALK_NOTES_WEB_MODELS`) replaces the suggestions with your own list, comma-separated as `backend:model`. The first one is the default and replaces `--llm`. `openai` models go to `OPENAI_BASE_URL` with `OPENAI_API_KEY`, for example OpenRouter:
+- The form offers the models in dropdowns, one for the report and one for the crop, grouped by provider with their price per million input and output tokens where known. By default these are suggested models for the keys and providers set:
+  - Claude Code models (`sonnet`, `opus`, `haiku`) with `CLAUDE_CODE_OAUTH_TOKEN`, a one-year token for your Claude subscription from `claude setup-token` (listed first, since they cost nothing extra; the container image includes Claude Code, and the token is for your own use, so don't use it on a server others submit talks to).
+  - Claude API models with `ANTHROPIC_API_KEY`.
+  - For each OpenAI-compatible provider (`openai` when `OPENAI_API_KEY` or `OPENAI_BASE_URL` is set, and every one in `TALK_NOTES_OPENAI_PROVIDERS`), by what its server is: on OpenAI, a few suggestions with list prices from `talk_notes/web/models.py`; on OpenRouter (with a key), a few suggestions with OpenRouter's prices, if it lists them as reading images; on Gemini, none (name them in `--models`); on any other server, such as Lemonade, Open WebUI, vLLM or LiteLLM, every chat model its `/models` lists, without a price.
+- Model lists are read when the app starts and again every 10 minutes (every minute after a failure) when a page is shown, so models of a server that was asleep or down appear once it is back: reload the page.
+- Where a server's model list says whether a model reads images (OpenRouter, Lemonade and Open WebUI do), a model that reads only text is marked *text only*: it writes reports from the transcript alone (`--no-report-images`) and isn't offered for the crop. If no offered model reads images, talks get no auto crop.
+- `--models` (or `TALK_NOTES_WEB_MODELS`) replaces the suggestions with your own list, comma-separated as `backend:model`, where the backend can also be a provider's name. The first one is the default and replaces `--llm`. `openai` models go to `OPENAI_BASE_URL` with `OPENAI_API_KEY`, for example OpenRouter:
 
   ```sh
   TALK_NOTES_WEB_MODELS=anthropic:claude-sonnet-5-5,anthropic:claude-haiku-5-5,openai:google/gemini-3.5-flash-lite \

@@ -28,6 +28,10 @@ Terms used in talk-notes' code, docs and reviews.
 
 **LLM backend**: a way to ask an LLM a question about text and image files (`--llm`): Claude Code, Codex, the Claude API, any OpenAI-compatible API or Ollama.
 
+**Provider**: an OpenAI-compatible API the `openai` backend or a named backend from `TALK_NOTES_OPENAI_PROVIDERS` calls: a base URL and the environment variable with its key. OpenRouter, a local Lemonade server or an Open WebUI are providers.
+
+**Text-only model**: a model that can't read images. It writes the report from `talk.md` alone (`--no-report-images`) and can't find the crop.
+
 **Job**: one talk submitted through the web app: its source, options and status (queued, running, done, failed). Its talk folder is `talks/<job id>/` in the data folder.
 
 **Library**: the web app's data folder and the talks in it, shared by everyone who uses the app.

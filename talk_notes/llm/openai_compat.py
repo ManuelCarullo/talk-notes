@@ -4,7 +4,6 @@ import json
 import os
 import re
 import urllib.error
-import urllib.parse
 import urllib.request
 from collections.abc import Sequence
 from pathlib import Path
@@ -12,9 +11,10 @@ from pathlib import Path
 from PIL import Image
 
 from talk_notes.llm.base import LLMError, common_dir, is_image
+from talk_notes.llm.providers import DEFAULT_URL, Provider, openai_provider
 from talk_notes.util import log
 
-DEFAULT_URL = "https://api.openai.com/v1"
+__all__ = ["DEFAULT_URL", "MAX_IMAGE_SIDE", "OpenAICompatLLM"]
 # Slides are mostly text and stay readable at 1024 px; images are most of a report's input tokens.
 MAX_IMAGE_SIDE = 1024
 
@@ -36,20 +36,24 @@ class OpenAICompatLLM:
     """Calls any OpenAI-compatible Chat Completions API: OpenAI, OpenRouter, Gemini, Mistral, a local
     Ollama or vLLM, and so on. Sends text files and images inline.
 
-    The API's base URL comes from `url`, else OPENAI_BASE_URL, else OpenAI's; the key from
-    OPENAI_API_KEY (sent only if set, since local servers need none). Every provider names its models
-    differently, so there is no default model. Only standard request fields are sent, so each model
-    thinks at its provider's default effort.
+    `provider` (see `llm/providers.py`) gives the base URL and the environment variable with the key
+    (sent only if set, since local servers need none); without one, the `openai` backend's: `url`, else
+    OPENAI_BASE_URL, else OpenAI's, with OPENAI_API_KEY. Every provider names its models differently,
+    so there is no default model. Only standard request fields are sent, so each model thinks at its
+    provider's default effort.
     """
 
-    def __init__(self, model: str | None = None, url: str | None = None, timeout: float = 1800):
+    def __init__(self, model: str | None = None, url: str | None = None, timeout: float = 1800,
+                 provider: Provider | None = None):
+        provider = provider or openai_provider(url)
         if not model:
-            raise LLMError("--llm openai needs a model: set --llm-model, e.g. gpt-6-luna for OpenAI "
+            raise LLMError(f"--llm {provider.name} needs a model: set --llm-model, e.g. gpt-6-luna for OpenAI "
                            "or google/gemini-3.5-flash-lite on OpenRouter")
         self.model = model
-        self.url = (url or os.environ.get("OPENAI_BASE_URL") or DEFAULT_URL).rstrip("/")
+        self.url = provider.url
+        self.key_env = provider.key_env
         self.timeout = timeout
-        self.host = urllib.parse.urlsplit(self.url).hostname or self.url
+        self.host = provider.host
         self.name = f"OpenAI-compatible API ({self.model} at {self.host})"
 
     def ask(self, prompt: str, files: Sequence[Path] = ()) -> str:
@@ -86,7 +90,7 @@ class OpenAICompatLLM:
 
     def _post(self, body: dict) -> dict:
         headers = {"Content-Type": "application/json"}
-        if key := os.environ.get("OPENAI_API_KEY"):
+        if key := os.environ.get(self.key_env):
             headers["Authorization"] = f"Bearer {key}"
         req = urllib.request.Request(f"{self.url}/chat/completions", json.dumps(body).encode(), headers)
         try:
@@ -95,7 +99,7 @@ class OpenAICompatLLM:
         except urllib.error.HTTPError as e:
             detail = _error_message(e.read().decode(errors="replace"))
             if e.code == 401:
-                raise LLMError(f"{self.host} refused the API key; set OPENAI_API_KEY ({detail})") from None
+                raise LLMError(f"{self.host} refused the API key; set {self.key_env} ({detail})") from None
             raise LLMError(f"{self.host} returned HTTP {e.code}: {detail}") from None
         except (urllib.error.URLError, TimeoutError, OSError) as e:
             raise LLMError(f"cannot reach {self.url}: {e}") from None

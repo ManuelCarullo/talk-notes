@@ -29,7 +29,7 @@ CREATE TABLE IF NOT EXISTS jobs (
     owner TEXT,               -- who submitted it; NULL means the shared library
     source TEXT NOT NULL,     -- URL, or the uploaded file's name
     upload INTEGER NOT NULL,  -- 1 if source is a file in uploads/<id>/
-    options TEXT NOT NULL,    -- JSON: transcript, report, language, llm, crop_llm
+    options TEXT NOT NULL,    -- JSON: transcript, report, language, llm, crop_llm, report_images
     status TEXT NOT NULL,
     title TEXT,
     error TEXT,
@@ -214,9 +214,16 @@ def talk_notes_command(library: Library, job: Job, llm: str | None) -> list[str]
     if opts.get("language"):
         cmd += ["--language", opts["language"]]
     if llm:
-        for flag, key in (("--llm", "llm"), ("--crop-llm", "crop_llm")):
+        # crop_llm None: none of the offered models reads images, so no auto crop.
+        no_crop = "crop_llm" in opts and opts["crop_llm"] is None
+        flags = [("--llm", "llm")] + ([] if no_crop else [("--crop-llm", "crop_llm")])
+        for flag, key in flags:
             backend, model = split_model(opts.get(key) or llm)
             cmd += [flag, backend] + ([f"{flag}-model", model] if model else [])
+        if no_crop:
+            cmd += ["--crop", "none"]
+        if opts.get("report_images") is False:
+            cmd.append("--no-report-images")
     else:
         cmd += ["--crop", "none"]
     cmd.append("--report" if llm and opts.get("report") else "--no-report")
