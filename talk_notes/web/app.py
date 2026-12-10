@@ -14,12 +14,18 @@ from typing import Annotated
 from urllib.parse import urlsplit
 
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
-from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
+from fastapi.responses import (
+    FileResponse,
+    HTMLResponse,
+    PlainTextResponse,
+    RedirectResponse,
+)
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from markdown_it import MarkdownIt
 from starlette.background import BackgroundTask
 
+from talk_notes.web.agents import llms_txt, readable, talk_markdown
 from talk_notes.web.jobs import (
     DONE,
     FAILED,
@@ -163,6 +169,21 @@ def create_app(settings: Settings, command=None, start_worker: bool = True) -> F
         else:
             library.add(job_id, url, upload=False, options=options)
         return RedirectResponse(f"/talks/{job_id}", status_code=303)
+
+    # Before /talks/{job_id}, which would otherwise take `<id>.md` as the id.
+    @app.get("/talks/{job_id}.md")
+    def talk_md(job_id: str):
+        job = job_or_404(job_id)
+        root = library.talk_dir(job.id)
+        if job.status != DONE or not readable(root):
+            raise HTTPException(404)
+        return PlainTextResponse(talk_markdown(job, root), media_type="text/markdown; charset=utf-8")
+
+    @app.get("/llms.txt")
+    def llms():
+        talks = [(job, library.talk_dir(job.id)) for job in library.list() if job.status == DONE]
+        return PlainTextResponse(llms_txt([(job, root) for job, root in talks if readable(root)]),
+                                 media_type="text/markdown; charset=utf-8")
 
     @app.get("/talks/{job_id}", response_class=HTMLResponse)
     def talk(request: Request, job_id: str, doc: str | None = None, existing: bool = False):

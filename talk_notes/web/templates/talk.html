@@ -3,6 +3,7 @@
 {% block head %}
   {# Relative links in talk.md and report.md (slides/...) point into the talk folder. #}
   <base href="/talks/{{ job.id }}/files/">
+  {% if job.status == "done" and docs %}<link rel="alternate" type="text/markdown" href="/talks/{{ job.id }}.md">{% endif %}
   {% if active %}<meta http-equiv="refresh" content="5">{% endif %}
 {% endblock %}
 {% block main %}

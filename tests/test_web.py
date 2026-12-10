@@ -1,4 +1,5 @@
 import io
+import json
 import sys
 import zipfile
 
@@ -310,3 +311,45 @@ def test_claude_subscription_models_come_first_when_the_cli_and_token_are_there(
     assert suggestions[3] == "anthropic:claude-sonnet-5-5"
     assert catalog.label("claude:sonnet") == "sonnet · subscription"
     assert catalog.groups(["claude:sonnet"])[0][0] == "Claude subscription (Claude Code)"
+
+
+def test_talks_are_served_as_markdown_for_agents(web):
+    job_id = submit(web, url="https://www.youtube.com/watch?v=abc", report="true").headers["location"].rsplit("/", 1)[1]
+    assert web.get(f"/talks/{job_id}.md").status_code == 404  # not processed yet
+    assert "No talks yet." in web.get("/llms.txt").text
+    web.run_next()
+    root = web.library.talk_dir(job_id)
+    (root / "meta.json").write_text(json.dumps({"title": 'A "Great" Talk', "channel": "Conf", "upload_date": "20261123",
+                                                "duration": 1224, "description": "Fallback.\nMore."}))
+    (root / "report.md").write_text("# A Great Talk\n\n## Summary\nIt argues **one** thing. "
+                                    "[[0:57](https://youtu.be/abc?t=57)] Then more.\n\n![s](slides/slide_001.jpg)\n")
+
+    r = web.get(f"/talks/{job_id}.md")
+    assert r.headers["content-type"].startswith("text/markdown")
+    head, body = r.text.split("---\n")[1:3]
+    assert 'title: "A Great Talk"' in head  # the job's title, set when it finished
+    for line in ['channel: "Conf"', 'uploaded: "2026-11-23"', 'duration: "00:20:24"',
+                 'source: "https://www.youtube.com/watch?v=abc"', 'summary: "It argues one thing."',
+                 'content: "report"', f'report: "/talks/{job_id}/files/report.md"',
+                 f'transcript: "/talks/{job_id}/files/talk.md"', "slides: 1", f'page: "/talks/{job_id}"']:
+        assert line in head
+    assert f"![s](/talks/{job_id}/files/slides/slide_001.jpg)" in body and "(https://youtu.be/abc?t=57)" in body
+
+    index = web.get("/llms.txt").text
+    assert index.startswith("# Talk notes\n\n> ")
+    assert f"- [A Great Talk](/talks/{job_id}.md): Conf · 2026-11-23: It argues one thing." in index
+    assert 'href="/llms.txt"' in web.get("/").text
+    assert f'href="/talks/{job_id}.md"' in web.get(f"/talks/{job_id}").text
+
+    (root / "report.md").unlink()  # no report: the transcript, and the description for the summary
+    r = web.get(f"/talks/{job_id}.md").text
+    assert 'content: "transcript"' in r and 'summary: "Fallback."' in r and "report:" not in r
+    assert f"![Slide 1](/talks/{job_id}/files/slides/slide_001.jpg)" in r
+
+
+def test_failed_talks_are_not_offered_as_markdown(web):
+    job_id = submit(web, url="https://example.com/fail").headers["location"].rsplit("/", 1)[1]
+    web.run_next()
+    assert web.get(f"/talks/{job_id}.md").status_code == 404
+    assert job_id not in web.get("/llms.txt").text
+    assert web.get("/talks/nothexatall.md").status_code == 404
