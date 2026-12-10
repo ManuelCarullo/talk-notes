@@ -533,6 +533,10 @@ def test_openai_rejected_key_raises_llm_error_with_the_servers_message(openai_st
 def test_openai_request_too_large_for_the_context_raises_context_length_error(openai_stub):
     from talk_notes.llm import ContextLengthError
 
+    openai_stub.finish_reason, openai_stub.answer = "length", "partial"
+    with pytest.raises(ContextLengthError, match="output limit"):
+        OpenAICompatLLM("m", openai_stub.url).ask("Prompt.")
+
     openai_stub.status = 400
     openai_stub.error = "request (53303 tokens) exceeds the available context size (32768 tokens), try increasing it"
     with pytest.raises(ContextLengthError, match="53303"):

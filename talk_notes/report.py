@@ -44,9 +44,11 @@ provided: work from the transcript alone, and don't describe or guess what the s
 only the report Markdown, with no preamble or closing remarks."""
 
 
-# Smaller slide images to retry with when a talk's slides don't fit the model's context window, as
-# with a local model limited to 32k tokens. Still readable for most slide text.
-SMALLER_IMAGE_SIDES = (768, 512)
+# Smaller slide images to retry with when a talk's slides don't fit the model's context window, or
+# leave too little of it for the answer, as with a local model limited to 32k tokens. 512 px takes
+# about a quarter of the tokens and stays readable for most slide text; 768 px often fits the slides
+# but leaves too little room for a full report.
+SMALLER_IMAGE_SIDES = (512,)
 
 
 def generate_report(talk_md: Path, images: list[Path], llm: LLM, prompt: str, text_only: bool = False) -> str:
@@ -60,7 +62,7 @@ def generate_report(talk_md: Path, images: list[Path], llm: LLM, prompt: str, te
         try:
             return llm.ask(prompt + INPUT_NOTE, [talk_md, *images]) + "\n"
         except ContextLengthError as e:
-            log(f"  Too large for the model's context: {e}")
+            log(f"  Doesn't fit the model's context: {e}")
         for side in SMALLER_IMAGE_SIDES:
             if getattr(llm, "max_image_side", 0) <= side:
                 continue
@@ -69,7 +71,7 @@ def generate_report(talk_md: Path, images: list[Path], llm: LLM, prompt: str, te
             try:
                 return llm.ask(prompt + INPUT_NOTE, [talk_md, *images]) + "\n"
             except ContextLengthError as e:
-                log(f"  Still too large: {e}")
+                log(f"  Still doesn't fit: {e}")
         log("  Retrying from the transcript only, without the slides")
         text_only = True
     if text_only:

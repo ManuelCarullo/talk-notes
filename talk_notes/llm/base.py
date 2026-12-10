@@ -12,7 +12,8 @@ class LLMError(Exception):
 
 
 class ContextLengthError(LLMError):
-    """The request is larger than the model's context window, so a smaller one may still work."""
+    """The request is larger than the model's context window, or left too little of it for the answer
+    (cut off at the output limit), so a smaller request may still work."""
 
 
 # How servers word a request that doesn't fit: llama.cpp and Lemonade ("exceeds the available context
