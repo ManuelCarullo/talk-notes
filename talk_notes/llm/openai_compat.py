@@ -10,7 +10,13 @@ from pathlib import Path
 
 from PIL import Image
 
-from talk_notes.llm.base import LLMError, common_dir, is_image
+from talk_notes.llm.base import (
+    CONTEXT_ERROR,
+    ContextLengthError,
+    LLMError,
+    common_dir,
+    is_image,
+)
 from talk_notes.llm.providers import DEFAULT_URL, Provider, openai_provider
 from talk_notes.util import log
 
@@ -19,12 +25,12 @@ __all__ = ["DEFAULT_URL", "MAX_IMAGE_SIDE", "OpenAICompatLLM"]
 MAX_IMAGE_SIDE = 1024
 
 
-def _data_url(path: Path) -> str:
-    """The image as a base64 JPEG data URL, downscaled to MAX_IMAGE_SIDE if larger."""
+def _data_url(path: Path, max_side: int = MAX_IMAGE_SIDE) -> str:
+    """The image as a base64 JPEG data URL, downscaled to `max_side` if larger."""
     try:
         with Image.open(path) as im:
             im = im.convert("RGB")
-            im.thumbnail((MAX_IMAGE_SIDE, MAX_IMAGE_SIDE))
+            im.thumbnail((max_side, max_side))
             buf = io.BytesIO()
             im.save(buf, "JPEG", quality=90)
     except OSError as e:
@@ -53,6 +59,8 @@ class OpenAICompatLLM:
         self.url = provider.url
         self.key_env = provider.key_env
         self.timeout = timeout
+        # Callers may lower it to fit more slides into a small context window (see report.py).
+        self.max_image_side = MAX_IMAGE_SIDE
         self.host = provider.host
         self.name = f"OpenAI-compatible API ({self.model} at {self.host})"
 
@@ -64,7 +72,7 @@ class OpenAICompatLLM:
             name = f.relative_to(root).as_posix()
             if is_image(f):
                 content += [{"type": "text", "text": f"Image {name}:"},
-                            {"type": "image_url", "image_url": {"url": _data_url(f)}}]
+                            {"type": "image_url", "image_url": {"url": _data_url(f, self.max_image_side)}}]
             else:
                 content.append({"type": "text", "text": f"--- File {name} ---\n{f.read_text(encoding='utf-8')}"})
         content.append({"type": "text", "text": prompt})
@@ -100,6 +108,8 @@ class OpenAICompatLLM:
             detail = _error_message(e.read().decode(errors="replace"))
             if e.code == 401:
                 raise LLMError(f"{self.host} refused the API key; set {self.key_env} ({detail})") from None
+            if e.code in (400, 413) and CONTEXT_ERROR.search(detail):
+                raise ContextLengthError(f"{self.host} returned HTTP {e.code}: {detail}") from None
             raise LLMError(f"{self.host} returned HTTP {e.code}: {detail}") from None
         except (urllib.error.URLError, TimeoutError, OSError) as e:
             raise LLMError(f"cannot reach {self.url}: {e}") from None

@@ -2,7 +2,7 @@ from importlib.metadata import PackageNotFoundError, metadata
 from importlib.resources import files
 from pathlib import Path
 
-from talk_notes.llm import LLM
+from talk_notes.llm import LLM, ContextLengthError
 from talk_notes.util import log
 
 DEFAULT_ISSUES_URL = "https://github.com/ManuelCarullo/talk-notes/issues"
@@ -44,10 +44,34 @@ provided: work from the transcript alone, and don't describe or guess what the s
 only the report Markdown, with no preamble or closing remarks."""
 
 
+# Smaller slide images to retry with when a talk's slides don't fit the model's context window, as
+# with a local model limited to 32k tokens. Still readable for most slide text.
+SMALLER_IMAGE_SIDES = (768, 512)
+
+
 def generate_report(talk_md: Path, images: list[Path], llm: LLM, prompt: str, text_only: bool = False) -> str:
     """The report's Markdown, from talk.md and the slide images, following `prompt`. `text_only` leaves
-    the images out, for a model that reads only text. Raises LLMError."""
+    the images out, for a model that reads only text.
+
+    If the request is too large for the model's context window, it is retried with smaller images
+    (where the backend can shrink them) and finally from the transcript alone. Raises LLMError."""
     log(f"Writing report.md with {llm.name}" + (", from the transcript only" if text_only else ""))
+    if not text_only and images:
+        try:
+            return llm.ask(prompt + INPUT_NOTE, [talk_md, *images]) + "\n"
+        except ContextLengthError as e:
+            log(f"  Too large for the model's context: {e}")
+        for side in SMALLER_IMAGE_SIDES:
+            if getattr(llm, "max_image_side", 0) <= side:
+                continue
+            llm.max_image_side = side
+            log(f"  Retrying with the slides at {side} px")
+            try:
+                return llm.ask(prompt + INPUT_NOTE, [talk_md, *images]) + "\n"
+            except ContextLengthError as e:
+                log(f"  Still too large: {e}")
+        log("  Retrying from the transcript only, without the slides")
+        text_only = True
     if text_only:
         return llm.ask(prompt + TEXT_ONLY_NOTE, [talk_md]) + "\n"
     return llm.ask(prompt + INPUT_NOTE, [talk_md, *images]) + "\n"

@@ -28,6 +28,14 @@ def test_snaps_a_rough_model_box_to_the_slide_edges(video, tmp_path):
     assert not list(tmp_path.glob("frame_*.jpg"))
 
 
+def test_box_on_a_0_to_1000_grid_is_read_as_fractions(video, tmp_path):
+    # Qwen-VL answers on its native grid; here the camera box too, next to a fractional slide box.
+    llm = FakeLLM([_answer([170, 80, 950, 780], camera=[0, 0, 1.0, 1.0])])
+    w, h, x, y = map(int, auto_crop(video, tmp_path, llm)["crop"].split(":"))
+    assert abs(x - BOX["x"]) <= 3 and abs(y - BOX["y"]) <= 3
+    assert abs(w - BOX["w"]) <= 6 and abs(h - BOX["h"]) <= 6
+
+
 def test_null_box_means_full_frame(video, tmp_path):
     assert auto_crop(video, tmp_path, FakeLLM([_answer(None)]))["crop"] is None
 

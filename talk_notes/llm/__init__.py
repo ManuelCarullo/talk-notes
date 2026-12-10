@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Protocol
 
 from talk_notes.llm.anthropic_api import AnthropicLLM
-from talk_notes.llm.base import LLMError
+from talk_notes.llm.base import ContextLengthError, LLMError
 from talk_notes.llm.claude_code import ClaudeCodeLLM
 from talk_notes.llm.codex import CodexLLM
 from talk_notes.llm.fake import FakeLLM
@@ -23,7 +23,7 @@ from talk_notes.llm.ollama import OllamaLLM
 from talk_notes.llm.openai_compat import OpenAICompatLLM
 from talk_notes.llm.providers import Provider, named_providers
 
-__all__ = ["ADAPTERS", "DEFAULT_OLLAMA_URL", "LLM", "AnthropicLLM", "ClaudeCodeLLM", "CodexLLM", "FakeLLM", "LLMError",
+__all__ = ["ADAPTERS", "DEFAULT_OLLAMA_URL", "LLM", "AnthropicLLM", "ClaudeCodeLLM", "CodexLLM", "ContextLengthError", "FakeLLM", "LLMError",
            "OllamaLLM", "OpenAICompatLLM", "Provider", "backends", "is_openai_compatible", "make_llm", "providers"]
 
 

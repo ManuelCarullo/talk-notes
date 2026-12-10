@@ -1,4 +1,5 @@
 import os
+import re
 import subprocess
 from collections.abc import Sequence
 from pathlib import Path
@@ -8,6 +9,15 @@ IMAGE_SUFFIXES = {".jpg", ".jpeg", ".png", ".webp", ".gif"}
 
 class LLMError(Exception):
     """An LLM backend could not produce an answer: not installed, unreachable, failed or empty."""
+
+
+class ContextLengthError(LLMError):
+    """The request is larger than the model's context window, so a smaller one may still work."""
+
+
+# How servers word a request that doesn't fit: llama.cpp and Lemonade ("exceeds the available context
+# size"), OpenAI, OpenRouter and vLLM ("maximum context length", context_length_exceeded).
+CONTEXT_ERROR = re.compile(r"context.(size|length|window)|prompt is too long", re.IGNORECASE)
 
 
 def common_dir(files: Sequence[Path]) -> Path:

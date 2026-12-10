@@ -59,7 +59,11 @@ def _sample(video: Path, dest: Path) -> list[Path]:
 def _box(value, min_size: float) -> list[float] | None:
     if value is None:
         return None
-    box = [min(1.0, max(0.0, float(v))) for v in value]
+    box = [float(v) for v in value]
+    # Some vision models (Qwen-VL, Gemini) answer on their native 0..1000 grid instead of fractions.
+    if box and 2.0 < max(box) <= 1000.0:
+        box = [v / 1000 for v in box]
+    box = [min(1.0, max(0.0, v)) for v in box]
     if len(box) != 4 or box[2] - box[0] < min_size or box[3] - box[1] < min_size:
         raise ValueError(f"implausible box {box}")
     return box
