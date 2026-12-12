@@ -143,7 +143,7 @@ docker run -p 8000:8000 -v talk-notes:/data -e ANTHROPIC_API_KEY=... ghcr.io/man
 
 ### YouTube asks to sign in
 
-YouTube answers some IPs, servers' above all, with "Sign in to confirm you're not a bot". A PO token often gets past that without an account: install the `pot` extra (`talk-notes[pot]`, already in the container image), which adds the [bgutil-ytdlp-pot-provider](https://github.com/Brainicism/bgutil-ytdlp-pot-provider) plugin for yt-dlp, run its token server, and point `TALK_NOTES_POT_URL` at it. Without the variable the plugin looks for the server at `http://127.0.0.1:4416`, and yt-dlp works as before if nothing answers there. With Docker Compose:
+YouTube answers some IPs, servers' above all, with "Sign in to confirm you're not a bot". A PO token often gets past that without an account: install the `pot` extra (`talk-notes[pot]`, already in the container image), which adds the [bgutil-ytdlp-pot-provider](https://github.com/Brainicism/bgutil-ytdlp-pot-provider) plugin for yt-dlp, run its token server, and point `TALK_NOTES_POT_URL` at it. With the variable set, yt-dlp also tries YouTube's `mweb` client, which uses the token, after its default clients, which don't; `mweb` may offer only a 360p video. Without the variable the plugin looks for the server at `http://127.0.0.1:4416`, and yt-dlp works as before if nothing answers there. With Docker Compose:
 
 ```yaml
 services:
