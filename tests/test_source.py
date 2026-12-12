@@ -70,7 +70,8 @@ def test_url_source_passes_the_pot_server_only_when_set(monkeypatch):
     monkeypatch.setenv("TALK_NOTES_POT_URL", "http://bgutil:4416")
     UrlSource("https://youtu.be/abc123", factory())
     args = FakeYDL.instances[-1].opts["extractor_args"]
-    assert args == {"youtubepot-bgutilhttp": {"base_url": ["http://bgutil:4416"]}}
+    assert args == {"youtubepot-bgutilhttp": {"base_url": ["http://bgutil:4416"]},
+                    "youtube": {"player_client": ["default", "mweb"]}}
 
 
 def test_url_source_downloads_once_into_media_dir(tmp_path):
