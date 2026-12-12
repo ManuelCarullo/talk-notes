@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% import "_options.html" as options with context %}
 {% block title %}{{ job.name }} · Talk notes{% endblock %}
 {% block head %}
   {# Relative links in talk.md and report.md (slides/...) point into the talk folder. #}
@@ -14,6 +15,7 @@
   {% if job.options.get("report") and job.options.get("llm") %}· report by {{ model_label(job.options["llm"]) }}{% endif %}
 </p>
 
+{% if error %}<p class="error">{{ error }}</p>{% endif %}
 {% if existing %}
 <p class="notice">This video is already in the library, so it was not added again. Delete this talk to process it anew.</p>
 {% endif %}
@@ -38,6 +40,16 @@
   </form>
   {% endif %}
 </div>
+{% if can_retry %}
+<details class="retry"{% if error %} open{% endif %}>
+  <summary>Try again with other settings</summary>
+  <form action="/talks/{{ job.id }}/retry" method="post" class="submit">
+    <input type="hidden" name="settings" value="true">
+    {{ options.fields(job.options, captions=job.is_url) }}
+    <button type="submit">Try again with these settings</button>
+  </form>
+</details>
+{% endif %}
 
 {% if docs %}
 <nav class="tabs">

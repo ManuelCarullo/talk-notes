@@ -121,6 +121,47 @@ def test_failed_talk_shows_error_and_can_be_retried_and_deleted(web):
     assert web.get(f"/talks/{job_id}").status_code == 404
 
 
+def test_failed_talk_can_be_retried_with_other_settings(web):
+    job_id = submit(web, url="https://example.com/fail", transcript="captions", language="de").headers[
+        "location"].rsplit("/", 1)[1]
+    web.run_next()
+    page = web.get(f"/talks/{job_id}").text
+    assert "Try again with other settings" in page
+    assert 'name="transcript" value="captions" checked' in page and 'name="language" value="de"' in page
+    assert 'name="report" value="true" checked' not in page  # as submitted
+
+    r = web.post(f"/talks/{job_id}/retry", data={"settings": "true", "transcript": "whisper", "report": "true",
+                                                  "language": ""}, follow_redirects=False)
+    assert r.headers["location"] == f"/talks/{job_id}"
+    job = web.library.get(job_id)
+    assert job.status == "queued"
+    assert job.options == {"transcript": "whisper", "report": True, "language": None, "llm": "anthropic",
+                           "crop_llm": "anthropic", "report_images": True}
+
+
+def test_plain_retry_keeps_the_settings_and_bad_settings_are_refused(web):
+    job_id = submit(web, url="https://example.com/fail", language="de").headers["location"].rsplit("/", 1)[1]
+    web.run_next()
+    before = web.library.get(job_id).options
+
+    r = web.post(f"/talks/{job_id}/retry", data={"settings": "true", "language": "german"})
+    assert "Language must be a code" in r.text and "<details class=\"retry\" open>" in r.text
+    assert web.library.get(job_id).status == "failed"
+
+    web.post(f"/talks/{job_id}/retry")
+    job = web.library.get(job_id)
+    assert job.status == "queued" and job.options == before
+
+
+def test_upload_retry_offers_no_captions(web):
+    r = web.post("/talks", data={"transcript": "whisper"}, files={"video": ("fail.mp4", b"data", "video/mp4")},
+                 follow_redirects=False)
+    job_id = r.headers["location"].rsplit("/", 1)[1]
+    web.run_next()
+    page = web.get(f"/talks/{job_id}").text
+    assert "Try again with other settings" in page and 'value="captions"' not in page
+
+
 @pytest.mark.parametrize("form, files, message", [
     ({}, None, "Paste a link or choose a video file"),
     ({"url": "file:///etc/passwd"}, None, "must start with http"),
@@ -242,6 +283,20 @@ def test_chosen_models_reach_the_command_and_the_talk_page(web_models):
     assert cmd[-9:] == ["--llm", "openai", "--llm-model", "google/gemini-3.5-flash-lite",
                         "--crop-llm", "openai", "--crop-llm-model", "meta/llama:free", "--report"]
     assert "report by google/gemini-3.5-flash-lite (OpenRouter)" in web_models.get(f"/talks/{job_id}").text
+
+
+def test_retry_can_switch_the_report_model(web_models):
+    job_id = submit(web_models, url="https://example.com/t", report="true", llm=MODELS[1]).headers[
+        "location"].rsplit("/", 1)[1]
+    web_models.library.finish(job_id, "Error: report failed")
+    page = web_models.get(f"/talks/{job_id}").text
+    assert page.count(f'<option value="{MODELS[1]}" selected>') == 1  # the report model; crop keeps its own
+    web_models.post(f"/talks/{job_id}/retry", data={"settings": "true", "report": "true", "llm": MODELS[0]})
+    assert web_models.library.get(job_id).options["llm"] == MODELS[0]
+    web_models.library.finish(job_id, "Error: again")
+    r = web_models.post(f"/talks/{job_id}/retry", data={"settings": "true", "llm": "openai:gpt-6-astra"},
+                        follow_redirects=False)
+    assert "error=" in r.headers["location"] and web_models.library.get(job_id).status == "failed"
 
 
 def test_unoffered_model_is_refused(web_models):

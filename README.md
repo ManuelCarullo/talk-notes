@@ -109,7 +109,7 @@ Without them the crop uses `--llm`, and `--llm-model` too if the backend is the 
 
 ## Web app
 
-`talk-notes serve` runs a small web app for people who would rather not use a terminal: paste a link or upload a video, choose a transcript (Whisper, or the site's captions for links) and whether to write a report, then come back to read the report and transcript, browse the slides, or download everything as a zip. Talks are processed one at a time, each by the `talk-notes` command, and every talk is in one shared library.
+`talk-notes serve` runs a small web app for people who would rather not use a terminal: paste a link or upload a video, choose a transcript (Whisper, or the site's captions for links) and whether to write a report, then come back to read the report and transcript, browse the slides, or download everything as a zip. A failed talk can be tried again as it was, or with other settings ("Try again with other settings" on its page); steps whose settings didn't change aren't redone. Talks are processed one at a time, each by the `talk-notes` command, and every talk is in one shared library.
 
 ```sh
 uv tool install "talk-notes[web,anthropic]"

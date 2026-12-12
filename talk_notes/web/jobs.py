@@ -156,9 +156,11 @@ class Library:
             shutil.rmtree(path, ignore_errors=True)
         self.log_path(job_id).unlink(missing_ok=True)
 
-    def requeue(self, job_id: str) -> None:
-        self._execute("UPDATE jobs SET status = ?, error = NULL, started = NULL, finished = NULL WHERE id = ?",
-                      (QUEUED, job_id))
+    def requeue(self, job_id: str, options: dict | None = None) -> None:
+        """Queue a job again, with new options if given."""
+        self._execute("UPDATE jobs SET status = ?, error = NULL, started = NULL, finished = NULL, "
+                      "options = COALESCE(?, options) WHERE id = ?",
+                      (QUEUED, None if options is None else json.dumps(options), job_id))
         with self.changed:
             self.changed.notify_all()
 

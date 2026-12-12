@@ -12,7 +12,7 @@ from importlib.metadata import PackageNotFoundError, version
 from importlib.resources import files
 from pathlib import Path
 from typing import Annotated
-from urllib.parse import urlsplit
+from urllib.parse import urlencode, urlsplit
 
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import (
@@ -134,6 +134,24 @@ def create_app(settings: Settings, command=None, start_worker: bool = True) -> F
                                                           "model_label": settings.catalog.describe,
                                                           **context})
 
+    def parse_options(transcript: str, report: bool, language: str, llm: str, crop_llm: str) -> dict | str:
+        """A talk's settings from the form, as stored in its job, or the message saying what is wrong."""
+        language = language.strip().lower()
+        if language and not re.fullmatch(r"[a-z]{2,3}", language):
+            return "Language must be a code like en or de."
+        choices = settings.choices()
+        crop_choices = settings.crop_choices(choices)
+        if llm and llm not in choices or crop_llm and crop_llm not in crop_choices:
+            return "Choose one of the offered models."
+        options = {"transcript": "captions" if transcript == "captions" else "whisper",
+                   "report": report and settings.llm is not None, "language": language or None}
+        if choices:
+            llm = llm or choices[0]
+            # No model that reads images: no auto crop (None), and the report from the transcript alone.
+            options |= {"llm": llm, "crop_llm": crop_llm or next(iter(crop_choices), None),
+                        "report_images": settings.catalog.vision(llm) is not False}
+        return options
+
     @app.get("/", response_class=HTMLResponse)
     def index(request: Request, error: str | None = None):
         return page(request, "index.html", jobs=library.list(), error=error, max_upload_mb=settings.max_upload_mb)
@@ -149,20 +167,9 @@ def create_app(settings: Settings, command=None, start_worker: bool = True) -> F
             return RedirectResponse("/?error=Paste+a+link+or+choose+a+video+file,+not+both.", status_code=303)
         if url and urlsplit(url).scheme not in ("http", "https"):
             return RedirectResponse("/?error=The+link+must+start+with+http://+or+https://.", status_code=303)
-        language = language.strip().lower()
-        if language and not re.fullmatch(r"[a-z]{2,3}", language):
-            return RedirectResponse("/?error=Language+must+be+a+code+like+en+or+de.", status_code=303)
-        choices = settings.choices()
-        crop_choices = settings.crop_choices(choices)
-        if llm and llm not in choices or crop_llm and crop_llm not in crop_choices:
-            return RedirectResponse("/?error=Choose+one+of+the+offered+models.", status_code=303)
-        options = {"transcript": "captions" if transcript == "captions" else "whisper",
-                   "report": report and settings.llm is not None, "language": language or None}
-        if choices:
-            llm = llm or choices[0]
-            # No model that reads images: no auto crop (None), and the report from the transcript alone.
-            options |= {"llm": llm, "crop_llm": crop_llm or next(iter(crop_choices), None),
-                        "report_images": settings.catalog.vision(llm) is not False}
+        options = parse_options(transcript, report, language, llm, crop_llm)
+        if isinstance(options, str):
+            return RedirectResponse(f"/?{urlencode({'error': options})}", status_code=303)
 
         job_id = library.new_id()
         if has_file:
@@ -203,7 +210,8 @@ def create_app(settings: Settings, command=None, start_worker: bool = True) -> F
                                  media_type="text/markdown; charset=utf-8")
 
     @app.get("/talks/{job_id}", response_class=HTMLResponse)
-    def talk(request: Request, job_id: str, doc: str | None = None, existing: bool = False):
+    def talk(request: Request, job_id: str, doc: str | None = None, existing: bool = False,
+             error: str | None = None):
         job = job_or_404(job_id)
         root = library.talk_dir(job.id)
         docs = {name: label for name, label in DOCUMENTS.items() if (root / name).is_file()}
@@ -212,6 +220,7 @@ def create_app(settings: Settings, command=None, start_worker: bool = True) -> F
             doc = next(iter(docs), "slides" if slides else None)
         html = md.render((root / doc).read_text(encoding="utf-8")) if doc in docs else None
         return page(request, "talk.html", job=job, docs=docs, doc=doc, html=html, slides=slides, existing=existing,
+                    error=error,
                     position=library.queue_position(job) if job.status == QUEUED else 0,
                     log=library.log_tail(job.id) if job.status in (RUNNING, FAILED) else "",
                     active=job.status in (QUEUED, RUNNING), can_retry=job.status == FAILED and (
@@ -238,10 +247,21 @@ def create_app(settings: Settings, command=None, start_worker: bool = True) -> F
                             background=BackgroundTask(Path(tmp).unlink, missing_ok=True))
 
     @app.post("/talks/{job_id}/retry")
-    def retry(job_id: str):
+    def retry(job_id: str, settings_: Annotated[bool, Form(alias="settings")] = False,
+              transcript: Annotated[str, Form()] = "whisper", report: Annotated[bool, Form()] = False,
+              language: Annotated[str, Form()] = "", llm: Annotated[str, Form()] = "",
+              crop_llm: Annotated[str, Form()] = ""):
+        """Run a failed talk again: with its settings, or with those from the form when it sends `settings`.
+        The talk folder's manifest reruns only the steps whose settings changed."""
         job = job_or_404(job_id)
-        if job.status == FAILED:
-            library.requeue(job.id)
+        if job.status != FAILED:
+            return RedirectResponse(f"/talks/{job.id}", status_code=303)
+        options = None
+        if settings_:
+            options = parse_options(transcript, report, language, llm, crop_llm)
+            if isinstance(options, str):
+                return RedirectResponse(f"/talks/{job.id}?{urlencode({'error': options})}", status_code=303)
+        library.requeue(job.id, options)
         return RedirectResponse(f"/talks/{job.id}", status_code=303)
 
     @app.post("/talks/{job_id}/delete")
