@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% import "_options.html" as options with context %}
 {% block main %}
 <section class="card">
   <h1>Add a talk</h1>
@@ -12,41 +13,7 @@
     <label>Video file (up to {{ (max_upload_mb / 1024) | round(1) }} GB)
       <input type="file" name="video" accept="video/*,audio/*">
     </label>
-    <fieldset>
-      <legend>Transcript</legend>
-      <label class="choice"><input type="radio" name="transcript" value="whisper" checked>
-        Accurate: transcribe the speech here (takes about a third of the talk's length)</label>
-      <label class="choice"><input type="radio" name="transcript" value="captions">
-        Fast: use YouTube's captions (links only; less punctuation)</label>
-    </fieldset>
-    {% if reports %}
-    <label class="choice"><input type="checkbox" name="report" value="true" checked>
-      Write a report: a structured summary of the talk by an AI model (costs a few cents)</label>
-    {% endif %}
-    {% macro model_select(name, groups, default) %}
-      <select name="{{ name }}">
-        {% for provider, models in groups %}
-        <optgroup label="{{ provider }}">
-          {% for choice, label in models %}
-          <option value="{{ choice }}"{% if choice == default %} selected{% endif %}>{{ label }}</option>
-          {% endfor %}
-        </optgroup>
-        {% endfor %}
-      </select>
-    {% endmacro %}
-    {% if reports and settings_choices | length > 1 %}
-    <label>Report model {{ model_select("llm", model_groups, default_model) }}</label>
-    <p class="hint">Prices in US$ per million input / output tokens. A talk takes roughly 60,000 input
-      (mostly slides) and 20,000 output tokens, so $2 / $10 comes to about $0.30. A model marked
-      <em>text only</em> writes the report from the transcript alone, without the slides.</p>
-    {% endif %}
-    {% if crop_choices | length > 1 %}
-    <label>Model that finds the slide area in the video
-      {{ model_select("crop_llm", crop_groups, default_model if default_model in crop_choices else crop_choices[0]) }}</label>
-    {% endif %}
-    <label>Spoken language (e.g. <code>en</code> or <code>de</code>; leave empty to detect it)
-      <input type="text" name="language" value="en" maxlength="3" size="4" autocomplete="off">
-    </label>
+    {{ options.fields({"transcript": "whisper", "report": True, "language": "en"}) }}
     <button type="submit">Add talk</button>
   </form>
 </section>

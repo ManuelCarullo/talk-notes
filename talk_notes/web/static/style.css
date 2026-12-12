@@ -53,3 +53,19 @@ button.danger { background: transparent; color: var(--bad); border-color: var(--
 .markdown th, .markdown td { border: 1px solid var(--line); padding: .3rem .6rem; }
 .slides { display: grid; grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr)); gap: .75rem; margin-top: 1rem; }
 .slides img { width: 100%; border: 1px solid var(--line); border-radius: 4px; display: block; }
+/* Processing settings: one row each, explanations behind an (i). */
+.opts { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: .5rem 1rem; align-items: center; margin: 1rem 0; }
+.opts .opt-label { font-weight: 500; margin: 0; white-space: nowrap; }
+.opts .opt { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: .35rem .75rem; }
+form.submit .opts label.choice { display: inline-flex; margin: 0; align-items: center; gap: .35rem; }
+form.submit .opts select, form.submit .opts input[type=text] { display: inline-block; margin: 0; }
+form.submit .opts select { min-width: 0; max-width: min(22rem, calc(100% - 2.2rem)); }
+form.submit .opts input[type=text] { padding: .3rem .5rem; }
+.info { display: inline-flex; align-items: center; justify-content: center; width: 1.15rem; height: 1.15rem;
+  border: 1px solid var(--muted); border-radius: 50%; color: var(--muted); font: italic 600 .75rem/1 Georgia, serif;
+  cursor: help; user-select: none; }
+.info:hover, .info:focus { color: var(--accent); border-color: var(--accent); outline: none; }
+/* The tip spans the row's controls, just below them. */
+.info:hover::after, .info:focus::after { content: attr(data-tip); position: absolute; left: 0; right: 0; top: 100%; z-index: 1;
+  margin-top: .3rem; min-width: 14rem; padding: .5rem .75rem; background: var(--card); color: var(--fg); border: 1px solid var(--line);
+  border-radius: 6px; box-shadow: 0 4px 14px rgb(0 0 0 / .15); font: .9rem/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
