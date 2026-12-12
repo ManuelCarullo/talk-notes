@@ -14,10 +14,10 @@ ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy UV_PYTHON_DOWNLOADS=never \
 
 WORKDIR /app
 COPY pyproject.toml uv.lock ./
-RUN uv sync --locked --no-dev --no-install-project --extra web --extra anthropic
+RUN uv sync --locked --no-dev --no-install-project --extra web --extra anthropic --extra pot
 COPY README.md LICENSE ./
 COPY talk_notes ./talk_notes
-RUN uv sync --locked --no-dev --no-editable --extra web --extra anthropic
+RUN uv sync --locked --no-dev --no-editable --extra web --extra anthropic --extra pot
 
 # curl for the Claude Code installer below.
 RUN apt-get update && apt-get install -y --no-install-recommends curl && rm -rf /var/lib/apt/lists/*

@@ -63,6 +63,16 @@ def test_url_source_reads_metadata():
     assert src.meta.url == "https://www.youtube.com/watch?v=abc123"  # normalised by yt-dlp
 
 
+def test_url_source_passes_the_pot_server_only_when_set(monkeypatch):
+    monkeypatch.delenv("TALK_NOTES_POT_URL", raising=False)
+    UrlSource("https://youtu.be/abc123", factory())
+    assert "extractor_args" not in FakeYDL.instances[-1].opts
+    monkeypatch.setenv("TALK_NOTES_POT_URL", "http://bgutil:4416")
+    UrlSource("https://youtu.be/abc123", factory())
+    args = FakeYDL.instances[-1].opts["extractor_args"]
+    assert args == {"youtubepot-bgutilhttp": {"base_url": ["http://bgutil:4416"]}}
+
+
 def test_url_source_downloads_once_into_media_dir(tmp_path):
     src = UrlSource("https://youtu.be/abc123", factory())
     video = src.video(tmp_path / "media", 720)

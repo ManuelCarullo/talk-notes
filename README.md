@@ -141,6 +141,27 @@ The container image `ghcr.io/manuelcarullo/talk-notes` runs the web app on port 
 docker run -p 8000:8000 -v talk-notes:/data -e ANTHROPIC_API_KEY=... ghcr.io/manuelcarullo/talk-notes
 ```
 
+### YouTube asks to sign in
+
+YouTube answers some IPs, servers' above all, with "Sign in to confirm you're not a bot". A PO token often gets past that without an account: install the `pot` extra (`talk-notes[pot]`, already in the container image), which adds the [bgutil-ytdlp-pot-provider](https://github.com/Brainicism/bgutil-ytdlp-pot-provider) plugin for yt-dlp, run its token server, and point `TALK_NOTES_POT_URL` at it. Without the variable the plugin looks for the server at `http://127.0.0.1:4416`, and yt-dlp works as before if nothing answers there. With Docker Compose:
+
+```yaml
+services:
+  talk-notes:
+    image: ghcr.io/manuelcarullo/talk-notes
+    ports: ["8000:8000"]
+    volumes: ["talk-notes:/data"]
+    environment:
+      - TALK_NOTES_POT_URL=http://bgutil:4416
+  bgutil:
+    image: brainicism/bgutil-ytdlp-pot-provider
+    init: true
+volumes:
+  talk-notes:
+```
+
+If YouTube still asks, the remaining fix is cookies from a signed-in browser (yt-dlp's `--cookies`), which talk-notes doesn't pass yet.
+
 ### Talks as a knowledge base for agents
 
 `/llms.txt` starts with instructions for agents: how to find a talk, what the frontmatter fields mean, when to read the transcript, and to cite the talk's URL. So an agent needs only the address. Add this to a project's `AGENTS.md` or `CLAUDE.md` (or your global one), with your server's address:

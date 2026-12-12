@@ -50,6 +50,11 @@ web = [
 anthropic = [
     "anthropic>=2",
 ]
+# yt-dlp plugin that fetches YouTube PO tokens from a bgutil server (TALK_NOTES_POT_URL), for IPs
+# YouTube asks to sign in. The server runs separately: see README, "YouTube asks to sign in".
+pot = [
+    "bgutil-ytdlp-pot-provider>=2",
+]
 
 [dependency-groups]
 dev = [
