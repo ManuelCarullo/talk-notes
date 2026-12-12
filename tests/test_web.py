@@ -269,7 +269,7 @@ def web_models(tmp_path, monkeypatch):
 
 def test_model_dropdowns_offer_the_configured_models_by_provider(web_models):
     page = web_models.get("/").text
-    assert page.count('<select name="llm">') == 1 and page.count('<select name="crop_llm">') == 1
+    assert page.count('<select name="llm"') == 1 and page.count('<select name="crop_llm"') == 1
     assert '<optgroup label="Claude API">' in page and '<optgroup label="OpenRouter">' in page
     assert '<option value="anthropic:claude-sonnet-5-5" selected>claude-sonnet-5-5 · $2.00 / $10.00</option>' in page
     assert '<option value="openai:meta/llama:free">meta/llama:free</option>' in page
@@ -476,7 +476,7 @@ def web_local(tmp_path, keys):
 
 def test_text_only_models_write_reports_but_dont_find_the_slide_area(web_local):
     page = web_local.get("/").text
-    report_select, crop_select = page.split('<select name="crop_llm">')
+    report_select, crop_select = page.split('<select name="crop_llm"')
     assert 'value="lemonade:text"' in report_select and 'value="lemonade:text"' not in crop_select
     assert 'value="lemonade:vl"' in crop_select and "text · text only" in report_select
 
@@ -495,7 +495,7 @@ def test_without_a_model_that_reads_images_there_is_no_auto_crop(tmp_path, keys)
     app = create_app(Settings(tmp_path / "data", "lemonade", models=catalog.suggestions, catalog=catalog),
                      start_worker=False)
     with TestClient(app) as client:
-        assert '<select name="crop_llm">' not in client.get("/").text
+        assert '<select name="crop_llm"' not in client.get("/").text
         client.post("/talks", data={"url": "https://example.com/v", "report": "true"})
         (job,) = app.state.library.list()
         cmd = talk_notes_command(app.state.library, job, "lemonade:text")

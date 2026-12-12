@@ -1,7 +1,7 @@
 {# The processing settings, shared by "Add a talk" and "Try again with other settings". `values` holds the
    settings to show: transcript, report, language, llm, crop_llm. `captions`: offer YouTube's captions. #}
-{% macro model_select(name, groups, default) %}
-  <select name="{{ name }}">
+{% macro model_select(name, groups, default, label) %}
+  <select name="{{ name }}" aria-label="{{ label }}">
     {% for provider, models in groups %}
     <optgroup label="{{ provider }}">
       {% for choice, label in models %}
@@ -12,35 +12,47 @@
   </select>
 {% endmacro %}
 
-{% macro fields(values, captions=True) %}
+{# An (i) that shows `text` on hover, or on tap and focus. #}
+{% macro info(text) %}<span class="info" tabindex="0" role="note" aria-label="{{ text }}" data-tip="{{ text }}">i</span>{% endmacro %}
+
+{% macro fields(values, captions=True, id="new") %}
     {% set transcript = values.get("transcript") if captions else "whisper" %}
-    <fieldset>
-      <legend>Transcript</legend>
-      <label class="choice"><input type="radio" name="transcript" value="whisper"{% if transcript != "captions" %} checked{% endif %}>
-        Accurate: transcribe the speech here (takes about a third of the talk's length)</label>
-      {% if captions %}
-      <label class="choice"><input type="radio" name="transcript" value="captions"{% if transcript == "captions" %} checked{% endif %}>
-        Fast: use YouTube's captions (links only; less punctuation)</label>
+    {% set multiple = settings_choices | length > 1 %}
+    <div class="opts">
+      <span class="opt-label">Transcript</span>
+      <span class="opt">
+        <label class="choice"><input type="radio" name="transcript" value="whisper"{% if transcript != "captions" %} checked{% endif %}> Whisper</label>
+        {% if captions %}
+        <label class="choice"><input type="radio" name="transcript" value="captions"{% if transcript == "captions" %} checked{% endif %}> Captions</label>
+        {% endif %}
+        {{ info("Whisper transcribes the speech here: accurate, and takes about a third of the talk's length."
+                ~ (" Captions uses YouTube's own: fast, with less punctuation; links only." if captions else "")) }}
+      </span>
+      {% if reports %}
+      <span class="opt-label">Report</span>
+      <span class="opt">
+        <label class="choice"><input type="checkbox" name="report" value="true"{% if values.get("report") %} checked{% endif %}> Write one</label>
+        {# A saved model that is no longer offered shows the default instead. #}
+        {% if multiple %}{{ model_select("llm", model_groups, values.get("llm") if values.get("llm") in settings_choices else default_model, "Report model") }}{% endif %}
+        {{ info("A structured summary of the talk by an AI model, for a few cents."
+                ~ (" Prices are US$ per million input / output tokens: a talk takes about 60,000 input (mostly slides)"
+                   ~ " and 20,000 output tokens, so $2 / $10 comes to about $0.30. A text only model writes the"
+                   ~ " report from the transcript alone, without the slides." if multiple else "")) }}
+      </span>
       {% endif %}
-    </fieldset>
-    {% if reports %}
-    <label class="choice"><input type="checkbox" name="report" value="true"{% if values.get("report") %} checked{% endif %}>
-      Write a report: a structured summary of the talk by an AI model (costs a few cents)</label>
-    {% endif %}
-    {# A saved model that is no longer offered shows the default instead. #}
-    {% set llm = values.get("llm") if values.get("llm") in settings_choices else default_model %}
-    {% if reports and settings_choices | length > 1 %}
-    <label>Report model {{ model_select("llm", model_groups, llm) }}</label>
-    <p class="hint">Prices in US$ per million input / output tokens. A talk takes roughly 60,000 input
-      (mostly slides) and 20,000 output tokens, so $2 / $10 comes to about $0.30. A model marked
-      <em>text only</em> writes the report from the transcript alone, without the slides.</p>
-    {% endif %}
-    {% if crop_choices | length > 1 %}
-    {% set crop = values.get("crop_llm") if values.get("crop_llm") in crop_choices
-                  else (default_model if default_model in crop_choices else crop_choices[0]) %}
-    <label>Model that finds the slide area in the video {{ model_select("crop_llm", crop_groups, crop) }}</label>
-    {% endif %}
-    <label>Spoken language (e.g. <code>en</code> or <code>de</code>; leave empty to detect it)
-      <input type="text" name="language" value="{{ values.get("language") or "" }}" maxlength="3" size="4" autocomplete="off">
-    </label>
+      {% if crop_choices | length > 1 %}
+      {% set crop = values.get("crop_llm") if values.get("crop_llm") in crop_choices
+                    else (default_model if default_model in crop_choices else crop_choices[0]) %}
+      <span class="opt-label">Slide area</span>
+      <span class="opt">
+        {{ model_select("crop_llm", crop_groups, crop, "Model that finds the slide area") }}
+        {{ info("The model that finds where the slides are in the video, so they can be cropped.") }}
+      </span>
+      {% endif %}
+      <label class="opt-label" for="language-{{ id }}">Language</label>
+      <span class="opt">
+        <input type="text" id="language-{{ id }}" name="language" value="{{ values.get("language") or "" }}" maxlength="3" size="4" autocomplete="off">
+        {{ info("The spoken language as a code, such as en or de. Leave it empty to detect it.") }}
+      </span>
+    </div>
 {% endmacro %}

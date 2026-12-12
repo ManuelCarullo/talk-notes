@@ -45,7 +45,7 @@
   <summary>Try again with other settings</summary>
   <form action="/talks/{{ job.id }}/retry" method="post" class="submit">
     <input type="hidden" name="settings" value="true">
-    {{ options.fields(job.options, captions=job.is_url) }}
+    {{ options.fields(job.options, captions=job.is_url, id="retry") }}
     <button type="submit">Try again with these settings</button>
   </form>
 </details>
