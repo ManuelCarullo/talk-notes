@@ -5,6 +5,7 @@
 """
 
 import json
+import os
 import tempfile
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -85,6 +86,20 @@ class LocalFileSource:
         return None
 
 
+POT_URL_ENV = "TALK_NOTES_POT_URL"
+
+
+def pot_options() -> dict:
+    """yt-dlp options for a bgutil PO token server, if `TALK_NOTES_POT_URL` names one.
+
+    YouTube asks IPs it has flagged to "sign in to confirm you're not a bot"; a PO token from
+    bgutil-ytdlp-pot-provider (the `pot` extra, plus its server) often gets past that. The plugin
+    finds the server through this extractor argument; without it, it tries 127.0.0.1:4416.
+    """
+    url = os.environ.get(POT_URL_ENV, "").strip()
+    return {"extractor_args": {"youtubepot-bgutilhttp": {"base_url": [url]}}} if url else {}
+
+
 class UrlSource:
     """Anything yt-dlp supports. `ydl_factory` is the seam tests use to replace yt-dlp."""
 
@@ -106,7 +121,7 @@ class UrlSource:
     def _run(self, what: str, action: Callable, **opts):
         # yt-dlp needs a JS runtime for YouTube; it only enables deno by default.
         options = {"js_runtimes": {"deno": {}, "node": {}}, "quiet": True, "no_warnings": True,
-                   "noprogress": True, "ffmpeg_location": ffmpeg_exe(), **opts}
+                   "noprogress": True, "ffmpeg_location": ffmpeg_exe(), **pot_options(), **opts}
         try:
             with self._ydl_factory(options) as ydl:
                 return action(ydl)
