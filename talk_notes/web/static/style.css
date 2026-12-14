@@ -44,6 +44,13 @@ button.danger { background: transparent; color: var(--bad); border-color: var(--
 .status-done { color: var(--ok); } .status-failed { color: var(--bad); }
 .status-queued, .status-running { color: var(--warn); }
 .log { background: var(--card); border: 1px solid var(--line); padding: .75rem; font-size: .8rem; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 22rem; overflow: auto; }
+.log.full { max-height: 70vh; }
+.log-head { font-size: .9rem; margin: .75rem 0 .5rem; }
+.section-head { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; margin-top: 2rem; }
+.section-head h2 { margin: 0; }
+.download-all { position: relative; display: inline-flex; align-items: center; gap: .4rem; }
+.download-all .info:hover::after, .download-all .info:focus::after { left: auto; right: 0; width: 20rem; max-width: 80vw; }
+.button.small { padding: .3rem .75rem; font-size: .9rem; }
 .tabs { display: flex; gap: .25rem; border-bottom: 1px solid var(--line); margin-top: 1.5rem; }
 .tabs a { padding: .5rem .9rem; text-decoration: none; color: var(--muted); border-bottom: 2px solid transparent; }
 .tabs a.current { color: var(--fg); border-bottom-color: var(--accent); font-weight: 600; }

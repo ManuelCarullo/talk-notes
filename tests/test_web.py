@@ -84,7 +84,8 @@ def test_url_talk_runs_and_shows_transcript_slides_and_report(web):
 
     zf = zipfile.ZipFile(io.BytesIO(web.get(f"/talks/{job_id}/download").content))
     assert sorted(zf.namelist()) == [f"{job_id}/meta.json", f"{job_id}/report.md", f"{job_id}/slides/slide_001.jpg",
-                                     f"{job_id}/talk.md"]
+                                     f"{job_id}/talk-notes.log", f"{job_id}/talk.md"]
+    assert "Done" in zf.read(f"{job_id}/talk-notes.log").decode()
     assert "A Great Talk" in web.get("/").text
 
 
@@ -119,6 +120,57 @@ def test_failed_talk_shows_error_and_can_be_retried_and_deleted(web):
     assert web.library.get(job_id) is None
     assert not web.library.log_path(job_id).exists()
     assert web.get(f"/talks/{job_id}").status_code == 404
+
+
+def test_every_talk_keeps_its_log_also_after_a_retry(web):
+    done = submit(web, url="https://example.com/ok").headers["location"].rsplit("/", 1)[1]
+    failed = submit(web, url="https://example.com/fail").headers["location"].rsplit("/", 1)[1]
+    assert "?doc=log" not in web.get(f"/talks/{done}").text  # no log before it runs
+    web.run_next()
+    web.run_next()
+
+    page = web.get(f"/talks/{done}").text
+    assert f'href="/talks/{done}?doc=log"' in page and '<pre class="log' not in page  # a tab, the transcript shown
+    page = web.get(f"/talks/{done}?doc=log").text
+    assert '<pre class="log full">' in page and "Done" in page
+    assert web.get(f"/talks/{done}/log").text.endswith("Done\n")
+
+    # A failed talk opens on its whole log, without the shortened one in Details.
+    page = web.get(f"/talks/{failed}").text
+    assert '<pre class="log full">' in page and "<summary>Details</summary>" not in page
+
+    # Progress redrawn with \r shows its last state; trying again keeps the earlier run's log.
+    web.library.log_path(failed).write_text("Transcribing\n\r  00:01 / 00:10\r  00:10 / 00:10\nError: download failed\n")
+    web.post(f"/talks/{failed}/retry")
+    web.run_next()
+    log = web.get(f"/talks/{failed}/log").text
+    assert log.startswith("Transcribing\n  00:10 / 00:10\nError: download failed\n\n--- Run again ")
+    assert log.endswith("Error: download failed\n") and log.count("Output:") == 1
+    assert web.library.get(failed).error == "Error: download failed"
+    assert web.get("/talks/000000000000/log").status_code == 404
+
+
+def test_library_downloads_as_one_zip_of_the_finished_talks(web):
+    assert "/library.zip" not in web.get("/").text  # nothing finished yet
+    first = submit(web, url="https://www.youtube.com/watch?v=abc", report="true").headers["location"].rsplit("/", 1)[1]
+    second = submit(web, url="https://www.youtube.com/watch?v=def").headers["location"].rsplit("/", 1)[1]
+    failed = submit(web, url="https://example.com/fail").headers["location"].rsplit("/", 1)[1]
+    for _ in range(3):
+        web.run_next()
+    assert 'href="/library.zip"' in web.get("/").text
+
+    r = web.get("/library.zip")
+    assert r.headers["content-type"] == "application/zip"
+    assert r.headers["content-disposition"].startswith('attachment; filename="talk-notes-')
+    zf = zipfile.ZipFile(io.BytesIO(r.content))
+    names = set(zf.namelist())
+    a, b = f"talk-notes/a-great-talk-{first}", f"talk-notes/a-great-talk-{second}"
+    assert {f"{a}/report.md", f"{a}/talk.md", f"{a}/slides/slide_001.jpg", f"{a}/talk-notes.log",
+            f"{b}/talk.md", "talk-notes/index.md"} <= names
+    assert not any(failed in n or "/media/" in n for n in names)
+    index = zf.read("talk-notes/index.md").decode()
+    assert f"- [A Great Talk](a-great-talk-{first}/report.md): https://www.youtube.com/watch?v=abc" in index
+    assert f"- [A Great Talk](a-great-talk-{second}/talk.md)" in index
 
 
 def test_failed_talk_can_be_retried_with_other_settings(web):
