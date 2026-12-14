@@ -23,10 +23,10 @@
 <p class="notice">Waiting{% if position %} behind {{ position }} other talk{{ "s" if position > 1 }}{% endif %}. This page updates by itself.</p>
 {% elif job.status == "running" %}
 <p class="notice">Processing. This page updates by itself; you can close it and come back later.</p>
-<pre class="log">{{ log }}</pre>
+{% if doc != "log" %}<pre class="log">{{ log }}</pre>{% endif %}
 {% elif job.status == "failed" %}
 <p class="error">Processing failed: {{ job.error }}</p>
-<details><summary>Details</summary><pre class="log">{{ log }}</pre></details>
+{% if doc != "log" %}<details><summary>Details</summary><pre class="log">{{ log }}</pre></details>{% endif %}
 {% endif %}
 
 <div class="actions">
@@ -51,12 +51,13 @@
 </details>
 {% endif %}
 
-{% if docs %}
+{% if docs or slides or has_log %}
 <nav class="tabs">
   {% for name, label in docs.items() %}
   <a href="/talks/{{ job.id }}?doc={{ name }}"{% if name == doc %} class="current"{% endif %}>{{ label }}</a>
   {% endfor %}
   {% if slides %}<a href="/talks/{{ job.id }}?doc=slides"{% if doc == "slides" %} class="current"{% endif %}>Slides ({{ slides | length }})</a>{% endif %}
+  {% if has_log %}<a href="/talks/{{ job.id }}?doc=log"{% if doc == "log" %} class="current"{% endif %}>Log</a>{% endif %}
 </nav>
 {% endif %}
 
@@ -64,6 +65,9 @@
 <div class="slides">
   {% for name in slides %}<a href="slides/{{ name }}" target="_blank"><img src="slides/{{ name }}" alt="{{ name }}" loading="lazy"></a>{% endfor %}
 </div>
+{% elif doc == "log" %}
+<p class="hint log-head">What talk-notes printed while processing this talk. <a href="/talks/{{ job.id }}/log" target="_blank">Plain text</a></p>
+<pre class="log full">{{ log }}</pre>
 {% elif html %}
 <article class="markdown">{{ html | safe }}</article>
 {% endif %}

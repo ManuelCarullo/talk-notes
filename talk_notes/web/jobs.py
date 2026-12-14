@@ -190,11 +190,18 @@ class Library:
         self._execute("UPDATE jobs SET status = ?, error = ?, title = COALESCE(?, title), finished = ? WHERE id = ?",
                       (FAILED if error else DONE, error, title, _now(), job_id))
 
-    def log_tail(self, job_id: str, lines: int = 30) -> str:
+    def log_text(self, job_id: str) -> str:
+        """A talk's log as it would look in a terminal: progress lines redrawn with `\\r` show only their
+        last state."""
         path = self.log_path(job_id)
         if not path.exists():
             return ""
-        return "\n".join(path.read_text(encoding="utf-8", errors="replace").splitlines()[-lines:])
+        # Bytes, not read_text: its universal newlines would turn each `\r` into a line break.
+        text = path.read_bytes().decode("utf-8", errors="replace").replace("\r\n", "\n")
+        return "\n".join(line.rstrip("\r").rsplit("\r", 1)[-1] for line in text.split("\n")).rstrip("\n")
+
+    def log_tail(self, job_id: str, lines: int = 30) -> str:
+        return "\n".join(self.log_text(job_id).splitlines()[-lines:])
 
 
 def split_model(choice: str) -> tuple[str, str | None]:
@@ -260,7 +267,11 @@ class Worker(threading.Thread):
         self.library.start(job.id)
         log = self.library.log_path(job.id)
         try:
-            with log.open("w", encoding="utf-8") as out:
+            # Append, so a talk tried again (or restarted with the server) keeps the log of the earlier run.
+            with log.open("a", encoding="utf-8") as out:
+                if out.tell():
+                    out.write(f"\n--- Run again {_now()[:16].replace('T', ' ')} UTC ---\n")
+                    out.flush()
                 result = subprocess.run(self.command(job), stdout=out, stderr=subprocess.STDOUT,
                                         stdin=subprocess.DEVNULL, check=False)
             error = None

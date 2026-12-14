@@ -19,7 +19,15 @@
 </section>
 
 <section>
-  <h2>Library</h2>
+  <div class="section-head">
+    <h2>Library</h2>
+    {% if jobs | selectattr("status", "equalto", "done") | list %}
+    <span class="download-all">
+      <a class="button small" href="/library.zip" download>Download library</a>
+      {{ options.info("One zip of every finished talk: a folder each with the report, transcript, slides and log, and an index.md listing them. Videos are left out.") }}
+    </span>
+    {% endif %}
+  </div>
   {% if not jobs %}
   <p class="hint">No talks yet.</p>
   {% else %}

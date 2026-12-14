@@ -141,3 +141,31 @@ def llms_txt(talks: list[tuple[Job, Path]]) -> str:
     if not talks:
         lines.append("No talks yet.")
     return "\n".join(lines) + "\n"
+
+
+def archive_index(talks: list[tuple[Job, Path, str]]) -> str:
+    """`index.md` of the library archive: each talk with its folder, linked to its report or transcript."""
+    lines = [
+        "# Talk notes",
+        "",
+        ("Each talk is a folder: `report.md` (LLM-written summary, key ideas, timestamps linking into the video), "
+         "`talk.md` (the transcript aligned to the slides), `slides/` (JPEG), `meta.json` (the video's metadata) "
+         "and `talk-notes.log` (how it was processed). Links below are relative to this file."),
+        "",
+        "## Talks",
+        "",
+    ]
+    for job, root, folder in talks:
+        meta = read_meta(root)
+        target = "report.md" if (root / "report.md").is_file() else "talk.md"
+        details = [v for v in (meta.get("channel"), _date(meta.get("upload_date"))) if v]
+        if job.is_url:
+            details.append(job.source)
+        note = " · ".join(details)
+        if text := summary(root, meta):
+            note = f"{note}: {text}" if note else text
+        line = f"- [{job.name}]({folder}/{target})"
+        lines.append(f"{line}: {note}" if note else line)
+    if not talks:
+        lines.append("No talks yet.")
+    return "\n".join(lines) + "\n"

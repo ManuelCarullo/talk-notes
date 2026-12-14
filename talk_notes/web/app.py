@@ -8,6 +8,7 @@ import zipfile
 from collections.abc import Callable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from importlib.metadata import PackageNotFoundError, version
 from importlib.resources import files
 from pathlib import Path
@@ -26,7 +27,7 @@ from fastapi.templating import Jinja2Templates
 from markdown_it import MarkdownIt
 from starlette.background import BackgroundTask
 
-from talk_notes.web.agents import llms_txt, readable, talk_markdown
+from talk_notes.web.agents import archive_index, llms_txt, readable, talk_markdown
 from talk_notes.web.jobs import (
     DONE,
     FAILED,
@@ -86,6 +87,26 @@ def _inside(root: Path, rel: str) -> Path:
     if not path.is_relative_to(root.resolve()) or not path.is_file():
         raise HTTPException(404)
     return path
+
+
+def folder_name(job: Job) -> str:
+    """A talk's folder in the library archive: its title made safe for file names, then its id, which keeps
+    two talks of the same title apart."""
+    slug = re.sub(r"[^\w\-]+", "-", job.name.lower()).strip("-")[:60].rstrip("-")
+    return f"{slug}-{job.id}" if slug else job.id
+
+
+def zip_response(filename: str, write: Callable[[zipfile.ZipFile], None]) -> FileResponse:
+    """A zip built by `write` in a temporary file, deleted once it has been sent."""
+    fd, tmp = tempfile.mkstemp(suffix=".zip")
+    try:
+        with open(fd, "wb") as out, zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as zf:
+            write(zf)
+    except BaseException:
+        Path(tmp).unlink(missing_ok=True)
+        raise
+    return FileResponse(tmp, filename=filename, media_type="application/zip",
+                        background=BackgroundTask(Path(tmp).unlink, missing_ok=True))
 
 
 def _version() -> str:
@@ -152,6 +173,15 @@ def create_app(settings: Settings, command=None, start_worker: bool = True) -> F
                         "report_images": settings.catalog.vision(llm) is not False}
         return options
 
+    def add_talk(zf: zipfile.ZipFile, job: Job, folder: str) -> None:
+        """A talk folder, without its media, and its log as `talk-notes.log`."""
+        root = library.talk_dir(job.id)
+        for p in sorted(root.rglob("*")):
+            if p.is_file() and "media" not in p.relative_to(root).parts:
+                zf.write(p, f"{folder}/{p.relative_to(root).as_posix()}")
+        if library.log_path(job.id).is_file():
+            zf.writestr(f"{folder}/talk-notes.log", library.log_text(job.id) + "\n")
+
     @app.get("/", response_class=HTMLResponse)
     def index(request: Request, error: str | None = None):
         return page(request, "index.html", jobs=library.list(), error=error, max_upload_mb=settings.max_upload_mb)
@@ -216,15 +246,25 @@ def create_app(settings: Settings, command=None, start_worker: bool = True) -> F
         root = library.talk_dir(job.id)
         docs = {name: label for name, label in DOCUMENTS.items() if (root / name).is_file()}
         slides = sorted(p.name for p in (root / "slides").glob("*.jpg")) if (root / "slides").is_dir() else []
-        if not (doc in docs or (doc == "slides" and slides)):
-            doc = next(iter(docs), "slides" if slides else None)
+        has_log = library.log_path(job.id).is_file()
+        active = job.status in (QUEUED, RUNNING)
+        if not (doc in docs or (doc == "slides" and slides) or (doc == "log" and has_log)):
+            doc = next(iter(docs), "slides" if slides else "log" if has_log and not active else None)
         html = md.render((root / doc).read_text(encoding="utf-8")) if doc in docs else None
         return page(request, "talk.html", job=job, docs=docs, doc=doc, html=html, slides=slides, existing=existing,
-                    error=error,
+                    error=error, has_log=has_log,
                     position=library.queue_position(job) if job.status == QUEUED else 0,
-                    log=library.log_tail(job.id) if job.status in (RUNNING, FAILED) else "",
-                    active=job.status in (QUEUED, RUNNING), can_retry=job.status == FAILED and (
+                    log=library.log_text(job.id) if doc == "log" else
+                    library.log_tail(job.id) if job.status in (RUNNING, FAILED) else "",
+                    active=active, can_retry=job.status == FAILED and (
                         job.is_url or library.upload_dir(job.id).is_dir()))
+
+    @app.get("/talks/{job_id}/log")
+    def talk_log(job_id: str):
+        job = job_or_404(job_id)
+        if not library.log_path(job.id).is_file():
+            raise HTTPException(404)
+        return PlainTextResponse(library.log_text(job.id) + "\n")
 
     @app.get("/talks/{job_id}/files/{path:path}")
     def talk_file(job_id: str, path: str):
@@ -237,14 +277,22 @@ def create_app(settings: Settings, command=None, start_worker: bool = True) -> F
         root = library.talk_dir(job.id)
         if job.status not in (DONE, FAILED) or not root.is_dir():
             raise HTTPException(404)
-        fd, tmp = tempfile.mkstemp(suffix=".zip")
-        with open(fd, "wb") as out, zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as zf:
-            for p in sorted(root.rglob("*")):
-                if p.is_file() and "media" not in p.relative_to(root).parts:
-                    zf.write(p, Path(job.id, p.relative_to(root)).as_posix())
         name = re.sub(r"[^\w\-]+", "-", job.name).strip("-")[:60] or job.id
-        return FileResponse(tmp, filename=f"{name}.zip", media_type="application/zip",
-                            background=BackgroundTask(Path(tmp).unlink, missing_ok=True))
+        return zip_response(f"{name}.zip", lambda zf: add_talk(zf, job, job.id))
+
+    @app.get("/library.zip")
+    def library_zip():
+        """Every finished talk in one archive, each in a folder of its own, with an index."""
+        talks = [(job, library.talk_dir(job.id)) for job in library.list() if job.status == DONE]
+        talks = [(job, root) for job, root in talks if readable(root)]
+        folders = {job.id: folder_name(job) for job, _ in talks}
+
+        def write(zf: zipfile.ZipFile) -> None:
+            zf.writestr("talk-notes/index.md", archive_index([(job, root, folders[job.id]) for job, root in talks]))
+            for job, _ in talks:
+                add_talk(zf, job, f"talk-notes/{folders[job.id]}")
+
+        return zip_response(f"talk-notes-{datetime.now(UTC):%Y-%m-%d}.zip", write)
 
     @app.post("/talks/{job_id}/retry")
     def retry(job_id: str, settings_: Annotated[bool, Form(alias="settings")] = False,
