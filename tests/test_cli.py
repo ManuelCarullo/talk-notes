@@ -120,7 +120,7 @@ def test_no_report_images_sends_only_the_transcript_and_redoes_only_the_report(t
 
 
 def test_named_provider_is_a_backend_that_needs_a_model(monkeypatch, capsys):
-    monkeypatch.setenv("TALK_NOTES_OPENAI_PROVIDERS", "lemonade=http://station:13305/v1")
+    monkeypatch.setenv("TALK_NOTES_OPENAI_PROVIDERS", "lemonade=http://localhost:13305/v1")
     args = cli.parse_args(["talk.mp4", "--llm", "lemonade", "--llm-model", "Qwen3-VL"])
     assert args.llm == "lemonade"
     with pytest.raises(SystemExit):

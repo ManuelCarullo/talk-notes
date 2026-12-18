@@ -2,7 +2,7 @@
 
 `openai` takes its base URL from `--openai-url`, else OPENAI_BASE_URL, else OpenAI's, and its key from
 OPENAI_API_KEY. More providers are listed in TALK_NOTES_OPENAI_PROVIDERS as comma-separated
-`name=base URL`, e.g. `lemonade=http://station:13305/v1,openrouter=https://openrouter.ai/api/v1`; each
+`name=base URL`, e.g. `lemonade=http://localhost:13305/v1,openrouter=https://openrouter.ai/api/v1`; each
 name is then a backend of its own (`--llm lemonade`) whose key comes from `<NAME>_API_KEY`
 (`LEMONADE_API_KEY`), sent only if set, since local servers need none.
 """
