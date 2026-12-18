@@ -434,7 +434,7 @@ def test_claude_subscription_models_come_first_when_the_cli_and_token_are_there(
 
 
 def test_named_providers_offer_every_listed_model_side_by_side(keys):
-    keys.setenv("TALK_NOTES_OPENAI_PROVIDERS", "lemonade=http://station:13305/v1, openrouter=https://openrouter.ai/api/v1")
+    keys.setenv("TALK_NOTES_OPENAI_PROVIDERS", "lemonade=http://localhost:13305/v1, openrouter=https://openrouter.ai/api/v1")
     keys.setenv("OPENROUTER_API_KEY", "k")
     keys.setenv("OPENAI_BASE_URL", "http://vllm.local:8000/v1")
     catalog = Catalog(fetch=lists(lemonade=LEMONADE, openrouter=OPENROUTER, openai={"llava": ModelInfo()}),
@@ -453,7 +453,7 @@ def test_named_providers_offer_every_listed_model_side_by_side(keys):
 def test_a_provider_that_was_down_shows_up_once_it_answers(keys):
     from talk_notes.web import models
 
-    keys.setenv("TALK_NOTES_OPENAI_PROVIDERS", "lemonade=http://station:13305/v1")
+    keys.setenv("TALK_NOTES_OPENAI_PROVIDERS", "lemonade=http://localhost:13305/v1")
     answers = [None, LEMONADE]
     catalog = Catalog(fetch=lambda provider: answers.pop(0), background=False)
     assert catalog.suggestions() == []
@@ -515,7 +515,7 @@ def test_fetch_models_sends_the_key_and_skips_models_that_dont_chat(keys):
 @pytest.fixture
 def web_local(tmp_path, keys):
     """A server with a cloud model and a local provider that has a vision and a text-only model."""
-    keys.setenv("TALK_NOTES_OPENAI_PROVIDERS", "lemonade=http://station:13305/v1")
+    keys.setenv("TALK_NOTES_OPENAI_PROVIDERS", "lemonade=http://localhost:13305/v1")
     keys.setenv("ANTHROPIC_API_KEY", "k")
     catalog = Catalog(fetch=lists(lemonade={"vl": ModelInfo(None, True), "text": ModelInfo(None, False)}),
                       background=False)
@@ -542,7 +542,7 @@ def test_text_only_models_write_reports_but_dont_find_the_slide_area(web_local):
 
 
 def test_without_a_model_that_reads_images_there_is_no_auto_crop(tmp_path, keys):
-    keys.setenv("TALK_NOTES_OPENAI_PROVIDERS", "lemonade=http://station:13305/v1")
+    keys.setenv("TALK_NOTES_OPENAI_PROVIDERS", "lemonade=http://localhost:13305/v1")
     catalog = Catalog(fetch=lists(lemonade={"text": ModelInfo(None, False)}), background=False)
     app = create_app(Settings(tmp_path / "data", "lemonade", models=catalog.suggestions, catalog=catalog),
                      start_worker=False)
